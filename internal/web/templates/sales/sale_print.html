@@ -32,6 +32,7 @@
   <ul>{{range $o := $inv.Offers}}<li>{{$o.Name}} — وفّر {{egp $o.Saved}}</li>{{end}}</ul>
   {{end}}
   {{if $inv.Summary.IsCanceled}}<p><span class="strong">هذه الفاتورة ملغاة</span></p>{{end}}
+  <p>≈ سعر وحدة متوسط تقريبي</p>
   <p class="no-print"><button onclick="window.print()">طباعة</button> <a href="/sales/{{$inv.Summary.ID}}">عودة</a></p>
 </div>
 {{template "chrome-bottom" .}}

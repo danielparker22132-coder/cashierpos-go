@@ -42,6 +42,7 @@
     <tbody></tbody>
   </table>
   <div id="cart-lines"></div>
+  <p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
   <div class="pos-pay">
     <label>خصم الفاتورة (ج.م) {{if not (index .Data "canDiscount")}}(غير مسموح لدورك — يُحفظ 0){{end}}
       <input name="invoice_discount" id="inv-disc" value="0.00 ج.م" {{if not (index .Data "canDiscount")}}disabled{{end}}>
@@ -63,9 +64,9 @@
     <div id="promo-box" class="hint totals-promo"></div>
   </div>
   <div class="pos-actions">
-    <button type="submit" class="btn-primary">حفظ الفاتورة (F3)</button>
+    <button type="submit" class="btn-primary">حفظ الفاتورة <kbd class="keycap">F3</kbd></button>
     <button type="button" class="btn" onclick="window.print()">طباعة</button>
-    <button type="button" class="btn" id="clear-btn" title="مسح أصناف الفاتورة الحالية">إلغاء</button>
+    <button type="button" class="btn" id="clear-btn" title="مسح أصناف الفاتورة الحالية">إلغاء <kbd class="keycap">F1</kbd></button>
   </div>
 </form>
 

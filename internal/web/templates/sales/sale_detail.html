@@ -39,6 +39,7 @@
   المتبقي: <span class="strong">{{egp $inv.Summary.Remaining}}</span>
 </p>
 {{if index .Data "canViewProfit"}}<p>الربح: <span class="strong">{{egp (index .Data "profit")}}</span></p>{{end}}
+<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
 
 {{if $inv.Offers}}
 <h2>العروض المطبقة</h2>
