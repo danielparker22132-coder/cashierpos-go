@@ -1,7 +1,7 @@
 {{template "chrome-top" .}}
 
 <h1>لوحة المدير</h1>
-<div class="summary">
+<div class="summary dash-stats">
   <div class="summary-box"><span class="summary-label">مبيعات اليوم</span><span class="summary-value num">{{egp .Data.TodaySales}}</span></div>
   <div class="summary-box"><span class="summary-label">فواتير اليوم</span><span class="summary-value num">{{.Data.TodayInvoices}}</span></div>
   <div class="summary-box"><span class="summary-label">ملغاة اليوم</span><span class="summary-value num">{{.Data.TodayCanceled}}</span></div>
@@ -13,8 +13,8 @@
 </div>
 
 <h2>أحدث الفواتير</h2>
-{{if .Data.RecentInvoices}}<table><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الكاشير</th><th>العميل</th><th>الصافي</th><th>ملغاة</th></tr></thead><tbody>
-{{range .Data.RecentInvoices}}<tr><td>{{.InvoiceNumber}}</td><td>{{.InvoiceDate}}</td><td>{{.UserName}}</td><td>{{.CustomerName}}</td><td class="num">{{egp .NetAmount}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</tbody></table>
+{{if .Data.RecentInvoices}}<div class="table-wrap"><table><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الكاشير</th><th>العميل</th><th>الصافي</th><th>ملغاة</th></tr></thead><tbody>
+{{range .Data.RecentInvoices}}<tr><td>{{.InvoiceNumber}}</td><td>{{.InvoiceDate}}</td><td>{{.UserName}}</td><td>{{.CustomerName}}</td><td class="num">{{egp .NetAmount}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد فواتير</p>{{end}}
 
 {{/* Dashboard rhythm (unslop): the latest-invoices table above is the
@@ -24,36 +24,36 @@
 <div class="dash-grid">
 <section>
 <h2>مخزون منخفض</h2>
-{{if .Data.LowStock}}<table><thead><tr><th>المنتج</th><th>الكمية</th><th>الحد الأدنى</th></tr></thead><tbody>
-{{range .Data.LowStock}}<tr><td>{{.ProductName}}</td><td class="num">{{qty .Quantity}}</td><td class="num">{{qty .MinQuantity}}</td></tr>{{end}}</tbody></table>
+{{if .Data.LowStock}}<div class="table-wrap"><table><thead><tr><th>المنتج</th><th>الكمية</th><th>الحد الأدنى</th></tr></thead><tbody>
+{{range .Data.LowStock}}<tr><td>{{.ProductName}}</td><td class="num">{{qty .Quantity}}</td><td class="num">{{qty .MinQuantity}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد منتجات منخفضة</p>{{end}}
 </section>
 
 <section>
 <h2>أكبر الديون</h2>
-{{if .Data.TopDebts}}<table><thead><tr><th>العميل</th><th>الرصيد</th></tr></thead><tbody>
-{{range .Data.TopDebts}}<tr><td>{{.CustomerName}}</td><td class="num">{{egp .Balance}}</td></tr>{{end}}</tbody></table>
+{{if .Data.TopDebts}}<div class="table-wrap"><table><thead><tr><th>العميل</th><th>الرصيد</th></tr></thead><tbody>
+{{range .Data.TopDebts}}<tr><td>{{.CustomerName}}</td><td class="num">{{egp .Balance}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد ديون</p>{{end}}
 </section>
 
 <section>
 <h2>الشيفتات المفتوحة</h2>
-{{if .Data.Shifts}}<table><thead><tr><th>الكاشير</th><th>التاريخ</th><th>وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr></thead><tbody>
-{{range .Data.Shifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td>{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</tbody></table>
+{{if .Data.Shifts}}<div class="table-wrap"><table><thead><tr><th>الكاشير</th><th>التاريخ</th><th>وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr></thead><tbody>
+{{range .Data.Shifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td>{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد شيفتات مفتوحة</p>{{end}}
 </section>
 
 <section>
 <h2>ديون الموردين</h2>
-{{if .Data.VendorDebts}}<table><thead><tr><th>المورد</th><th>الرصيد</th></tr></thead><tbody>
-{{range .Data.VendorDebts}}<tr><td>{{.VendorName}}</td><td class="num">{{egp .Balance}}</td></tr>{{end}}</tbody></table>
+{{if .Data.VendorDebts}}<div class="table-wrap"><table><thead><tr><th>المورد</th><th>الرصيد</th></tr></thead><tbody>
+{{range .Data.VendorDebts}}<tr><td>{{.VendorName}}</td><td class="num">{{egp .Balance}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد أرصدة موردين</p>{{end}}
 </section>
 
 <section>
 <h2>أحدث سجل التدقيق</h2>
-{{if .Data.RecentAudit}}<table><thead><tr><th>التاريخ</th><th>المستخدم</th><th>الإجراء</th><th>ملاحظات</th></tr></thead><tbody>
-{{range .Data.RecentAudit}}<tr><td>{{.LogDate}}</td><td>{{.UserName}}</td><td>{{.ActionType}}</td><td>{{.Notes}}</td></tr>{{end}}</tbody></table>
+{{if .Data.RecentAudit}}<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>المستخدم</th><th>الإجراء</th><th>ملاحظات</th></tr></thead><tbody>
+{{range .Data.RecentAudit}}<tr><td>{{.LogDate}}</td><td>{{.UserName}}</td><td>{{.ActionType}}</td><td>{{.Notes}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد سجلات</p>{{end}}
 </section>
 </div>

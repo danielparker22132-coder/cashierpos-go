@@ -151,8 +151,6 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 		t.Fatalf("GET / with due payable: want 200, got %d", code)
 	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub shows no due-payables reminder with a payable due")
-	} else if !strings.Contains(html, "تنبيه المستحقات") {
-		t.Fatal("hub reminder lacks the 'تنبيه المستحقات' heading")
 	} else if !strings.Contains(html, "/payables/alerts") {
 		t.Fatal("hub reminder does not link to /payables/alerts")
 	}

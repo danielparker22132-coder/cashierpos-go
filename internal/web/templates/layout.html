@@ -62,7 +62,10 @@ set and a shared name would make every page render the same body. */}}
    app — a <dialog>, opened by the delegated data-confirm handler
    below. Destructive actions stay POST forms (the fix28 precedent);
    the dialog asks once, then the form resubmits. Native confirm()
-   and alert() are gone everywhere. */}}
+   is gone everywhere EXCEPT the fallback in the handler below: when
+   <dialog>/showModal is unavailable the handler asks with the native
+   confirm() instead, so a form never submits unconfirmed in an
+   unsupported browser. alert() is gone everywhere. */}}
 <dialog id="confirm-dialog" class="confirm-dialog">
   <p id="confirm-dialog-text"></p>
   <div class="confirm-dialog-actions">
@@ -73,13 +76,19 @@ set and a shared name would make every page render the same body. */}}
 <script>
 (function(){
   var dlg = document.getElementById("confirm-dialog");
-  if (!dlg || typeof dlg.showModal !== "function") { return; }
+  // No <dialog>/showModal support: fall back to the native confirm()
+  // so a form never submits unconfirmed — modern browsers take the
+  // dialog path; this branch exists only for an unsupported browser.
+  var native = !dlg || typeof dlg.showModal !== "function";
   var msg = document.getElementById("confirm-dialog-text");
   var okBtn = document.getElementById("confirm-dialog-ok");
   var cancelBtn = document.getElementById("confirm-dialog-cancel");
   var pending = null;
   var closing = false;
-  function ask(text, cb) { msg.textContent = text; pending = cb; dlg.showModal(); }
+  function ask(text, cb) {
+    if (native) { cb(window.confirm(text)); return; }
+    msg.textContent = text; pending = cb; dlg.showModal();
+  }
   function resolve(yes) {
     if (!dlg.open) { return; }
     closing = true;
@@ -88,15 +97,17 @@ set and a shared name would make every page render the same body. */}}
     var cb = pending; pending = null;
     if (cb) { cb(yes); }
   }
-  okBtn.addEventListener("click", function () { resolve(true); });
-  cancelBtn.addEventListener("click", function () { resolve(false); });
-  // Esc / backdrop close counts as "no" — but not when resolve()
-  // just closed the dialog itself (closing guard above).
-  dlg.addEventListener("close", function () {
-    if (closing) { return; }
-    var cb = pending; pending = null;
-    if (cb) { cb(false); }
-  });
+  if (!native) {
+    okBtn.addEventListener("click", function () { resolve(true); });
+    cancelBtn.addEventListener("click", function () { resolve(false); });
+    // Esc / backdrop close counts as "no" — but not when resolve()
+    // just closed the dialog itself (closing guard above).
+    dlg.addEventListener("close", function () {
+      if (closing) { return; }
+      var cb = pending; pending = null;
+      if (cb) { cb(false); }
+    });
+  }
   // Forms: data-confirm on the <form> asks once, then resubmits with
   // requestSubmit so the submit event (and the beforeunload bypass)
   // still fires; the confirmed flag lets the second pass through.

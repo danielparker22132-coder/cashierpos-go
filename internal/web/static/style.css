@@ -222,7 +222,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
      bar; the bar's 1px top border sits inside the 12px gap. */
   gap:12px;margin:12px 0 calc(44px + 12px + 12px + 12px);box-shadow:var(--shadow);
 }
-.totals-item{display:flex;flex-direction:column;gap:2px}
+.totals-item{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .totals-label{color:var(--muted);font-size:14px}
 .totals-value{font-size:28px;font-weight:600;line-height:1.2}
 .totals-value.net{color:var(--accent)}
@@ -245,7 +245,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
 .summary-box{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:20px;display:flex;flex-direction:column;box-shadow:var(--shadow);
+  padding:20px;display:flex;flex-direction:column;align-items:flex-start;box-shadow:var(--shadow);
 }
 .summary-label{color:var(--muted);font-size:14px}
 .summary-value{font-size:28px;font-weight:500;line-height:1.2}
@@ -272,6 +272,18 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .form.inline label{flex-direction:row;align-items:center;gap:8px}
 .form.inline input,.form.inline select{width:auto}
 .keycap{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:500;color:var(--muted);border:1px solid var(--border-strong);border-radius:4px;padding:2px 6px;line-height:1.2}
+/* Receipt line — the signature one-liner (number — net total —
+   method) as a real strip, not body text: mono type on a quiet
+   surface with a hairline rule above and below, the same on the
+   hub, the sale detail and the print view. */
+.receipt-line{
+  font-family:ui-monospace,Consolas,monospace;
+  font-variant-numeric:tabular-nums;
+  background:var(--surface-muted);
+  border-top:1px solid var(--border-strong);
+  border-bottom:1px solid var(--border-strong);
+  padding:8px 12px;
+}
 .strong{font-weight:600}
 .print-sheet{max-width:800px;margin:0 auto}
 .print-sheet h1,.print-sheet .print-center{text-align:center}
@@ -292,6 +304,13 @@ body.dark .btn-danger:hover{background:#f5f5f5}
    different in kind and size, so the page reads as wide/narrow
    instead of six equal tables. */
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:12px 0}
+/* Dashboard stats form complete rows at desktop: 8 boxes as 2 rows
+   of 4 instead of the auto-fit 5+3 ragged edge. Below desktop the
+   auto-fit grid above still applies; at phone width 2-across (see
+   the 640px block) keeps complete rows there too. */
+@media (min-width:1024px){
+  .dash-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
 .dash-grid section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
 .dash-grid section h2{margin:0 0 8px;font-size:16px}
 .dash-grid section table{margin:0}
@@ -323,6 +342,7 @@ tr.low-stock{background:var(--err-bg)}
   .clock{font-size:16px}
   .auth-card,.error-card{margin:12px auto;padding:16px}
   .pos-meta{grid-template-columns:1fr}
+  .dash-stats{grid-template-columns:repeat(2,1fr)}
   .pos-pay{grid-template-columns:1fr}
   .totals-card{grid-template-columns:repeat(2,1fr)}
   .pos-actions{flex-direction:column}

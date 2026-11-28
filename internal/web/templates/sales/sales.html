@@ -399,6 +399,11 @@
     var be = document.getElementById('barcode-error');
     if (be) { be.textContent = ''; be.hidden = true; }
   }
+  // Typing a new code clears a stale lookup error at once, instead
+  // of leaving it up until the next successful lookup.
+  document.getElementById('barcode').addEventListener('input', function(){
+    hideBarcodeError();
+  });
   document.getElementById('barcode').addEventListener('keydown', function(e){
     if (e.key !== 'Enter') return;
     e.preventDefault();

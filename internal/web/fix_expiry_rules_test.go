@@ -306,6 +306,54 @@ func expiryCheckJSResults(t *testing.T, what string, scs []expiryScenario, resul
 	}
 }
 
+// expiryCheckJSResultsPromo is expiryCheckJSResults for the promo
+// form, whose from/to inputs are datetime-local (round-3 promo fix):
+// a duration-picked start is midnight (T00:00) and a duration-picked
+// end is end of day (T23:59) — the same day boundaries the store
+// used to apply to date-only values (00:00:00 / 23:59:59). A start
+// the user already typed keeps its value exactly.
+func expiryCheckJSResultsPromo(t *testing.T, scs []expiryScenario, results []expiryResult, today time.Time) {
+	t.Helper()
+	todayStr := today.Format("2006-01-02") + "T00:00"
+	for i, sc := range scs {
+		got := results[i]
+		var wantFrom, wantTo string
+		if sc.From == "" {
+			wantFrom = todayStr
+			base := today
+			for _, d := range expiryDurations {
+				if d.value == sc.Duration {
+					wantTo = expiryRefTo(base, d) + "T23:59"
+				}
+			}
+		} else {
+			wantFrom = sc.From
+			base, err := time.ParseInLocation("2006-01-02", sc.From, time.Local)
+			if err != nil {
+				t.Fatalf("promo scenario %d: parse from %q: %v", i, sc.From, err)
+			}
+			for _, d := range expiryDurations {
+				if d.value == sc.Duration {
+					wantTo = expiryRefTo(base, d) + "T23:59"
+				}
+			}
+		}
+		if got.From != wantFrom || got.To != wantTo {
+			t.Fatalf("promo duration %q from %q: got from=%q to=%q, want from=%q to=%q",
+				sc.Duration, sc.From, got.From, got.To, wantFrom, wantTo)
+		}
+	}
+	// Non-circular pins for the headline month-end edges.
+	for i, sc := range scs {
+		if sc.From == "2026-01-31" && sc.Duration == "1m" && results[i].To != "2026-02-28T23:59" {
+			t.Fatalf("promo 31 Jan + 1m: to = %q, want 2026-02-28T23:59 (not 3 Mar)", results[i].To)
+		}
+		if sc.From == "2026-03-31" && sc.Duration == "1m" && results[i].To != "2026-04-30T23:59" {
+			t.Fatalf("promo 31 Mar + 1m: to = %q, want 2026-04-30T23:59", results[i].To)
+		}
+	}
+}
+
 func TestExpiryRules_PurchaseDurationJS(t *testing.T) {
 	e, admin, _, _ := fix25BEnv(t)
 	e.createProduct(admin, "PF-EX1", "سكر", "15.00", "100")
@@ -371,8 +419,8 @@ func TestExpiryRules_PromoDurationJS(t *testing.T) {
 		t.Fatalf("GET /promotions/new: status = %d, want 200", code)
 	}
 	for _, want := range []string{
-		`name="start_at"`,
-		`name="end_at"`,
+		`type="datetime-local" name="start_at"`,
+		`type="datetime-local" name="end_at"`,
 		`class="offer-duration"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -396,14 +444,14 @@ func TestExpiryRules_PromoDurationJS(t *testing.T) {
 	today := time.Now()
 	scs := expiryScenarios(`input[name="start_at"]`, `input[name="end_at"]`)
 	results := expiryRunJS(t, script, scs)
-	expiryCheckJSResults(t, "promo", scs, results, today)
+	expiryCheckJSResultsPromo(t, scs, results, today)
 
 	// Promo start may carry a time part ("YYYY-MM-DD HH:MM:SS"): the
 	// end is still computed from the date part and start is left as typed.
 	scs2 := []expiryScenario{{Duration: "1m", From: "2026-01-15 10:00:00", FromSel: `input[name="start_at"]`, ToSel: `input[name="end_at"]`}}
 	res2 := expiryRunJS(t, script, scs2)
-	if res2[0].From != "2026-01-15 10:00:00" || res2[0].To != "2026-02-15" {
-		t.Fatalf("promo start with time part: got from=%q to=%q, want from=2026-01-15 10:00:00 to=2026-02-15", res2[0].From, res2[0].To)
+	if res2[0].From != "2026-01-15 10:00:00" || res2[0].To != "2026-02-15T23:59" {
+		t.Fatalf("promo start with time part: got from=%q to=%q, want from=2026-01-15 10:00:00 to=2026-02-15T23:59", res2[0].From, res2[0].To)
 	}
 }
 
@@ -611,6 +659,63 @@ func TestExpiryRules_PromoEmptyAndWindowRoundTrip(t *testing.T) {
 	}
 }
 
+// Round-3 promo fix (round-2 F9/E F1, proven live): a timed promo
+// used to lose its time part on edit — the form rendered type="date"
+// + datePart, and saving re-normalised the start to 00:00:00 and the
+// end to 23:59:59 even when the user changed only the name. The form
+// is now datetime-local and the store translates the T separator, so
+// the exact scenario from the review must round-trip verbatim:
+// start 2026-11-28 15:00:00 / end 2026-11-30 12:00:00, edit only the
+// name, stored times still 15:00:00 / 12:00:00.
+func TestExpiryRules_PromoTimedWindowRoundTrip(t *testing.T) {
+	e, admin, _, _ := fix25BEnv(t)
+	pid := e.createProduct(admin, "EX-O2", "سكر عرض موقوت", "50.00", "100")
+
+	// Create with datetime-local values, exactly as the browser sends
+	// them: the store must translate the T separator, not refuse it.
+	expiryCreateOffer(t, e, admin, pid, "عرض موقوت", "2026-11-28T15:00", "2026-11-30T12:00")
+	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض موقوت"); got != "2026-11-28 15:00:00" {
+		t.Fatalf("timed offer StartAt = %q, want 2026-11-28 15:00:00", got)
+	}
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض موقوت"); got != "2026-11-30 12:00:00" {
+		t.Fatalf("timed offer EndAt = %q, want 2026-11-30 12:00:00", got)
+	}
+
+	// The edit form must render the stored times back, not dates.
+	idStr := expiryQueryString(t, e, `SELECT CAST(OfferID AS TEXT) FROM Offers WHERE Name=?`, "عرض موقوت")
+	code, body := e.get(admin, "/promotions/"+idStr+"/edit")
+	if code != http.StatusOK {
+		t.Fatalf("GET /promotions/%s/edit: status = %d, want 200", idStr, code)
+	}
+	for _, want := range []string{
+		`type="datetime-local" name="start_at" value="2026-11-28T15:00"`,
+		`type="datetime-local" name="end_at" value="2026-11-30T12:00"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("edit form lacks %q", want)
+		}
+	}
+
+	// Edit ONLY the name, sending the datetime-local values back
+	// exactly as the form renders them.
+	v := url.Values{
+		"name": {"عرض موقوت معدل"}, "type": {"product_pct"}, "percent": {"10"},
+		"start_at": {"2026-11-28T15:00"}, "end_at": {"2026-11-30T12:00"},
+		"is_active": {"1"}, "target_type": {"product"},
+		"target_id": {strconv.FormatInt(pid, 10)}, "target_name": {""}, "target_qty": {"1"},
+	}
+	code, loc, body := e.postFormLoc(admin, "/promotions/"+idStr+"/edit", v)
+	if code != http.StatusSeeOther || loc != "/promotions" {
+		t.Fatalf("edit offer (name only): want 303 to /promotions, got %d loc=%q body=%q", code, loc, truncate(body, 300))
+	}
+	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض موقوت معدل"); got != "2026-11-28 15:00:00" {
+		t.Fatalf("after name-only edit StartAt = %q, want 2026-11-28 15:00:00 (time part lost)", got)
+	}
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض موقوت معدل"); got != "2026-11-30 12:00:00" {
+		t.Fatalf("after name-only edit EndAt = %q, want 2026-11-30 12:00:00 (time part lost)", got)
+	}
+}
+
 func TestExpiryRules_ExpiredProductStillBlockedAtSale(t *testing.T) {
 	e, admin, _, _ := fix25BEnv(t)
 	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
@@ -674,8 +779,13 @@ func TestExpiryRules_DurationClearClearsOnlyComputedEnd(t *testing.T) {
 		if results[1].To != "2027-01-15" {
 			t.Fatalf("%s clear-manual: got to=%q, want the manually typed 2027-01-15 preserved", f.name, results[1].To)
 		}
-		if results[2].To != "2026-01-22" || !results[2].ToComputed {
-			t.Fatalf("%s pick: got to=%q computed=%v, want to=2026-01-22 computed=true", f.name, results[2].To, results[2].ToComputed)
+		// The promo end is datetime-local: a picked end is end of day.
+		wantPick := "2026-01-22"
+		if f.name == "promo" {
+			wantPick = "2026-01-22T23:59"
+		}
+		if results[2].To != wantPick || !results[2].ToComputed {
+			t.Fatalf("%s pick: got to=%q computed=%v, want to=%s computed=true", f.name, results[2].To, results[2].ToComputed, wantPick)
 		}
 		if results[3].To != "2027-01-15" {
 			t.Fatalf("%s clear-after-manual-edit: got to=%q, want the edited 2027-01-15 preserved", f.name, results[3].To)
@@ -683,10 +793,13 @@ func TestExpiryRules_DurationClearClearsOnlyComputedEnd(t *testing.T) {
 	}
 }
 
-// Fix-round-2 L2 (web L2): promo start is a free-text input, so an
-// unparseable start must NOT fall back to today for the end — the end
-// stays as-is. Product/purchase are immune: their from-inputs are
-// type="date", which the browser only ever yields empty or valid.
+// Fix-round-2 L2 (web L2): the promo start is a datetime-local
+// input, so the browser only ever yields empty or a valid value —
+// but the duration script must still NOT fall back to today for an
+// unparseable start (the node harness drives it with arbitrary
+// values); the end stays as-is. Product/purchase are immune: their
+// from-inputs are type="date", which the browser only ever yields
+// empty or valid.
 func TestExpiryRules_PromoGarbageStartLeavesEndAlone(t *testing.T) {
 	e, admin, _, _ := fix25BEnv(t)
 	code, body := e.get(admin, "/promotions/new")
@@ -709,11 +822,11 @@ func TestExpiryRules_PromoGarbageStartLeavesEndAlone(t *testing.T) {
 	if results[1].To != "" {
 		t.Fatalf("promo 2026-02-30 start: got to=%q, want empty (not a real calendar date)", results[1].To)
 	}
-	if results[2].To != "2026-01-22" {
-		t.Fatalf("promo valid start: got to=%q, want 2026-01-22", results[2].To)
+	if results[2].To != "2026-01-22T23:59" {
+		t.Fatalf("promo valid start: got to=%q, want 2026-01-22T23:59", results[2].To)
 	}
-	todayStr := time.Now().Format("2006-01-02")
-	wantTo := expiryRefTo(time.Now(), expiryDuration{value: "7", days: 7})
+	todayStr := time.Now().Format("2006-01-02") + "T00:00"
+	wantTo := expiryRefTo(time.Now(), expiryDuration{value: "7", days: 7}) + "T23:59"
 	if results[3].From != todayStr || results[3].To != wantTo {
 		t.Fatalf("promo empty start: got from=%q to=%q, want from=%s to=%s (empty still means today)", results[3].From, results[3].To, todayStr, wantTo)
 	}
@@ -845,11 +958,11 @@ func TestExpiryRules_PromoTrimmedStartComputesEnd(t *testing.T) {
 		{Duration: "7", From: " garbage ", FromSel: fromSel, ToSel: toSel},
 	}
 	results := expiryRunJS(t, script, scs)
-	if results[0].From != " 2026-01-15" || results[0].To != "2026-02-15" {
-		t.Fatalf("promo leading-space start: got from=%q to=%q, want from=%q to=2026-02-15", results[0].From, results[0].To, " 2026-01-15")
+	if results[0].From != " 2026-01-15" || results[0].To != "2026-02-15T23:59" {
+		t.Fatalf("promo leading-space start: got from=%q to=%q, want from=%q to=2026-02-15T23:59", results[0].From, results[0].To, " 2026-01-15")
 	}
-	if results[1].To != "2026-01-22" {
-		t.Fatalf("promo trailing-space start: got to=%q, want 2026-01-22", results[1].To)
+	if results[1].To != "2026-01-22T23:59" {
+		t.Fatalf("promo trailing-space start: got to=%q, want 2026-01-22T23:59", results[1].To)
 	}
 	if results[2].From != " garbage " || results[2].To != "" {
 		t.Fatalf("promo garbage start with spaces: got from=%q to=%q, want from unchanged to empty", results[2].From, results[2].To)

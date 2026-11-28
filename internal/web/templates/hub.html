@@ -20,13 +20,23 @@
 .hub-latest{margin:12px 0;padding:20px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 .hub-latest h2{margin:0 0 8px;font-size:16px}
 .hub-latest-row{text-align:center;color:var(--muted);padding:4px 0}
-.hub-alerts-strip{display:flex;gap:16px;flex-wrap:wrap}
+.hub-alerts-strip{display:flex;gap:8px;flex-wrap:wrap}
+/* Quiet separators between the band's items: a middot between
+   consecutive spans, so up to 7 items read as a list, not one
+   blurred paragraph. */
+.hub-alerts-strip span + span::before{content:"·";color:var(--muted);margin-inline-end:8px}
 .hub-dismiss{margin-inline-start:12px}
 </style>
 <div class="hub-head">
   <div>
     <h1>الرئيسية</h1>
-    <p class="hint">اختر شاشة من البطاقات أدناه</p>
+    {{/* Hub hint names the shift/drawer state this page already
+       knows (open shift + drawer balance, a saved workday, or no
+       open shift) instead of a hint that would fit any product. The
+       no-shift wording is gated on open_shift exactly like the
+       alerts band: warehouse has no shift concept, so it names the
+       drawer state instead. */}}
+    <p class="hint">{{if .Data}}{{if eq .Data.ShiftState "open"}}شيفت مفتوح{{if .Data.HasDrawer}} — رصيد الدرج {{egp .Data.DrawerBalance}}{{end}}{{else if eq .Data.ShiftState "closed_today"}}يوجد يوم عمل محفوظ لهذا اليوم{{else if can .User "open_shift"}}لا يوجد شيفت مفتوح{{else}}لا يوجد درج مفتوح{{end}}{{else}}اختر شاشة من البطاقات أدناه{{end}}</p>
   </div>
   <div class="clock" id="clock" title="الساعة الحية">--:--:-- | --/--/----</div>
 </div>
@@ -212,7 +222,7 @@
   <h2>آخر الفواتير</h2>
   {{if .Data}}
   {{if .Data.LatestInvoices}}
-  {{range .Data.LatestInvoices}}<div class="hub-latest-row">فاتورة {{.Number}} — {{egp .Total}} — {{payMethodAr .Method}}</div>{{end}}
+  {{range .Data.LatestInvoices}}<div class="hub-latest-row receipt-line">فاتورة {{.Number}} — {{egp .Total}} — {{payMethodAr .Method}}</div>{{end}}
   {{else}}
   <div class="hub-latest-row">لا توجد فواتير اليوم</div>
   {{end}}

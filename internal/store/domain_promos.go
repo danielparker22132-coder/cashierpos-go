@@ -329,16 +329,32 @@ func OfferStatus(o *Offer, now string) string {
 
 func normalizeStart(v string) string {
 	v = strings.TrimSpace(v)
+	// Round-3 promo fix: datetime-local values arrive as
+	// "2006-01-02T15:04" (T separator, no seconds) while the store
+	// keeps "2006-01-02 15:04:05" — translate the separator and
+	// restore the seconds. A date-only value still means the start
+	// of the day; a value that already carries seconds passes
+	// through unchanged.
+	v = strings.Replace(v, "T", " ", 1)
 	if len(v) == 10 {
 		return v + " 00:00:00"
+	}
+	if len(v) == 16 {
+		return v + ":00"
 	}
 	return v
 }
 
 func normalizeEnd(v string) string {
 	v = strings.TrimSpace(v)
+	// Same T translation as normalizeStart: a date-only value still
+	// means the end of the day.
+	v = strings.Replace(v, "T", " ", 1)
 	if len(v) == 10 {
 		return v + " 23:59:59"
+	}
+	if len(v) == 16 {
+		return v + ":00"
 	}
 	return v
 }

@@ -59,7 +59,7 @@ func TestFix6_NewCTAsArePrimaryButtons(t *testing.T) {
 	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/users/new">`) ||
 		!strings.Contains(body, "مستخدم جديد</a>") ||
 		strings.Contains(body, `+ مستخدم جديد`) ||
-		!strings.Contains(body, `<path d="M5 12h14"/>`) {
+		!strings.Contains(body, `<path d="M12 5v14"/>`) {
 		t.Fatalf("GET /users: '+ مستخدم جديد' is not a btn-primary button with the icon-plus glyph")
 	}
 	if code, body := e.get(admin, "/notifications/manage"); code != http.StatusOK {
@@ -67,18 +67,21 @@ func TestFix6_NewCTAsArePrimaryButtons(t *testing.T) {
 	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/notifications/new">`) ||
 		!strings.Contains(body, "إنشاء تنبيه</a>") ||
 		strings.Contains(body, `+ إنشاء تنبيه`) ||
-		!strings.Contains(body, `<path d="M5 12h14"/>`) {
+		!strings.Contains(body, `<path d="M12 5v14"/>`) {
 		t.Fatalf("GET /notifications/manage: '+ إنشاء تنبيه' is not a btn-primary button with the icon-plus glyph")
 	}
 }
 
 // TestFix6_DialogStringsHaveNoTrailingPeriod guards R6-L2, reworked
-// for the shared styled confirm (D3, unslop round 2): native
-// confirm()/alert() calls are gone from every template — the one
+// for the shared styled confirm (D3, unslop round 2): the one
 // <dialog> in layout.html asks through data-confirm="…" strings — so
-// the scan now asserts zero native calls remain AND that every
-// data-confirm string still ends without a period. Dialog strings are
-// visible UI text, not exempt paragraphs.
+// the scan now asserts zero native literal-string calls remain AND
+// that every data-confirm string still ends without a period. Dialog
+// strings are visible UI text, not exempt paragraphs. The single
+// native call left in the tree is the <dialog>-unsupported fallback
+// in layout.html, window.confirm(text) with a variable argument —
+// the regex below only matches literal-string calls, so the fallback
+// (modern browsers never take it) is out of this scan by design.
 func TestFix6_DialogStringsHaveNoTrailingPeriod(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
@@ -113,6 +116,11 @@ func TestFix6_DialogStringsHaveNoTrailingPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("walk templates: %v", err)
 	}
+	// The guard fails only when ZERO data-confirm strings are found:
+	// the count is deliberately NOT pinned to a number (the round-2
+	// commit message said "expects 14", but no test asserts 14 —
+	// deleting one data-confirm would still pass; that is a known
+	// limitation of this guard, not a count assertion).
 	if checked == 0 {
 		t.Fatal("no data-confirm strings found — scan is vacuous")
 	}

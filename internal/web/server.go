@@ -108,15 +108,28 @@ func New(st *store.Store) (*Server, error) {
 			}
 			return v
 		},
-		// datePart renders the date part of a stored datetime
-		// ("2006-01-02 15:04:05" -> "2006-01-02") for type="date"
-		// inputs, which only accept YYYY-MM-DD. Promo windows are
-		// stored with a time part (normalizeStart/End append it),
-		// so rendering the raw value into a date input would show
-		// blank; the handler re-normalises the submitted date.
-		"datePart": func(v string) string {
+		// dateTimeLocal renders a stored datetime ("2006-01-02
+		// 15:04:05", or a date-only value) as a type="datetime-local"
+		// input value ("2006-01-02T15:04"). The promo form keeps the
+		// time part so an edit-save that touches only the name cannot
+		// move the promo window (round-2 F9/E F1: type="date" plus
+		// datePart silently reset a 15:00 start to midnight and a
+		// 12:00 end to 23:59:59). A date-only stored value renders
+		// as midnight; the store re-normalises it on save.
+		"dateTimeLocal": func(v string) string {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				return ""
+			}
+			if len(v) == 10 {
+				return v + "T00:00"
+			}
 			if i := strings.Index(v, " "); i >= 0 {
-				return v[:i]
+				tm := v[i+1:]
+				if len(tm) > 5 {
+					tm = tm[:5]
+				}
+				return v[:i] + "T" + tm
 			}
 			return v
 		},
