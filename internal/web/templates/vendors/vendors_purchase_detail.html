@@ -24,8 +24,8 @@
    view_profit when there is exactly one line; multi-line totals stay
    visible (payables settlement; derivation ambiguous). */}}
 {{if or (index .Data "canViewProfit") (ne (len .Data.Purchase.Lines) 1)}}
-<p>الإجمالي: <span class="num">{{egp .Data.Purchase.Purchase.Total}}</span></p>
-<p>المدفوع: <span class="num">{{egp .Data.Purchase.Purchase.Paid}}</span> · المتبقي: <span class="num">{{egp .Data.Purchase.Purchase.Remaining}}</span></p>
+<p>الإجمالي: <span class="num strong">{{egp .Data.Purchase.Purchase.Total}}</span></p>
+<p>المدفوع: <span class="num strong">{{egp .Data.Purchase.Purchase.Paid}}</span> · المتبقي: <span class="num strong">{{egp .Data.Purchase.Purchase.Remaining}}</span></p>
 {{end}}
 <p>طريقة الدفع: {{payMethodAr .Data.Purchase.Purchase.PaymentMethod}} · تاريخ الاستحقاق: <span class="num">{{.Data.Purchase.Purchase.DueDate}}</span></p>
 <p>ملاحظات: {{.Data.Purchase.Purchase.Notes}}</p>
