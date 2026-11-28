@@ -337,7 +337,7 @@ func TestExpiryRules_ProductDurationJS(t *testing.T) {
 	}
 	for _, want := range []string{
 		`type="date" name="expiry_from"`,
-		`name="expiry_date" placeholder="YYYY-MM-DD"`,
+		`type="date" name="expiry_date"`,
 		`class="expiry-duration"`,
 	} {
 		if !strings.Contains(body, want) {

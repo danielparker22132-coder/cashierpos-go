@@ -126,7 +126,7 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	// No due payables yet: no reminder on the hub.
 	if code, html := e.get(admin, "/"); code != http.StatusOK {
 		t.Fatalf("GET /: want 200, got %d", code)
-	} else if strings.Contains(html, "hub-payables-reminder") {
+	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub shows a due-payables reminder with no payables due")
 	}
 
@@ -149,7 +149,7 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	// First hub load with a payable due: reminder shows, with the count.
 	if code, html := e.get(admin, "/"); code != http.StatusOK {
 		t.Fatalf("GET / with due payable: want 200, got %d", code)
-	} else if !strings.Contains(html, "hub-payables-reminder") {
+	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub shows no due-payables reminder with a payable due")
 	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub reminder lacks the 'تنبيه المستحقات' heading")
@@ -159,7 +159,7 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	// Second hub load the same day: deduped — reminder hidden.
 	if code, html := e.get(admin, "/"); code != http.StatusOK {
 		t.Fatalf("GET / (2nd load): want 200, got %d", code)
-	} else if strings.Contains(html, "hub-payables-reminder") {
+	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub still shows the due-payables reminder on the 2nd load of the day (dedupe failed)")
 	}
 	// The reminder is read-only: the payable itself is untouched.
@@ -178,10 +178,10 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	}
 	if code, html := e.get(cash, "/"); code != http.StatusOK {
 		t.Fatalf("cashier GET / with due payable: want 200, got %d", code)
-	} else if !strings.Contains(html, "hub-payables-reminder") {
+	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("on-shift cashier hub shows no due-payables reminder")
 	}
-	if _, html := e.get(cash, "/"); strings.Contains(html, "hub-payables-reminder") {
+	if _, html := e.get(cash, "/"); strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("cashier hub still shows the reminder on the 2nd load of the day (dedupe failed)")
 	}
 	// Warehouse never sees the reminder (no shift, not admin).
@@ -191,7 +191,7 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	}
 	if code, html := e.get(wh, "/"); code != http.StatusOK {
 		t.Fatalf("warehouse GET /: want 200, got %d", code)
-	} else if strings.Contains(html, "hub-payables-reminder") {
+	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("warehouse hub shows a due-payables reminder (must not — no payables audience)")
 	}
 }

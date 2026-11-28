@@ -51,7 +51,7 @@ func TestParityHub_SearchBarAndPermissionFilter(t *testing.T) {
 	admin := hubBody(t, e, e.adminClient())
 	for _, want := range []string{
 		`id="hub-search"`,
-		`placeholder="ابحث عن شاشة... مثال: المخزون"`,
+		`placeholder="ابحث عن شاشة"`,
 		`id="hub-search-results"`,
 		`id="hub-search-data"`,
 		`data-label="لوحة تحكم المدير"`,
@@ -106,9 +106,14 @@ func TestParityHub_FiveSectionsAndThirteenDestinations(t *testing.T) {
 			t.Errorf("admin hub missing section %q", title)
 		}
 	}
-	for _, accent := range []string{"#2563eb", "#059669", "#d97706", "#7c3aed", "#475569"} {
-		if !strings.Contains(body, accent) {
-			t.Errorf("admin hub missing section accent %q", accent)
+	// UNSLP-2: ONE accent — the expanded section chip alone carries the
+	// accent top border; none of the five old section hexes may appear.
+	if !strings.Contains(body, `border-top:4px solid var(--accent)`) {
+		t.Error("admin hub missing the single accent top border on the expanded section chip")
+	}
+	for _, hex := range []string{"#2563eb", "#059669", "#d97706", "#7c3aed", "#475569"} {
+		if strings.Contains(body, hex) {
+			t.Errorf("admin hub still contains the old section hex %q", hex)
 		}
 	}
 	// The 13 PyQt destinations with no Go hub card before this build.
@@ -269,36 +274,53 @@ func TestParityHub_StockAlertAndStrip(t *testing.T) {
 	e := readyEnv(t, false)
 	admin := e.adminClient()
 
-	// Quiet zero state: no strip at all.
-	if body := hubBody(t, e, admin); strings.Contains(body, `id="hub-alerts-strip"`) {
-		t.Error("hub strip must be hidden entirely at 0")
+	// Quiet zero state: with an open shift and nothing else to report,
+	// no band at all. (A shift-less user always has the shift item, so
+	// the zero state needs the shift open first.)
+	e.openShift(admin, 0)
+	if body := hubBody(t, e, admin); strings.Contains(body, `id="hub-alerts-band"`) {
+		t.Error("hub band must be hidden entirely at 0")
 	}
 
-	// Low stock: dismissible hub-load alert + strip line, both with the
-	// عرض المنتجات action.
+	// Low stock: the consolidated band carries the sentence once, with
+	// the عرض المنتجات action and one dismiss button whose dismissal
+	// persists in localStorage keyed by the alert set.
 	pid := e.createProduct(admin, "HUBLOW", "صنف منخفض", "10.00", "5")
 	if _, err := e.store.DB.Exec(`UPDATE Products SET MinQuantity = Quantity + 1000 WHERE ProductID=?`, pid); err != nil {
 		t.Fatalf("force low stock: %v", err)
 	}
 	body := hubBody(t, e, admin)
 	for _, want := range []string{
-		`id="hub-lowstock-alert"`, "صنف وصل للحد الأدنى في المخزون",
-		`href="/products">عرض المنتجات<`, `data-dismiss="hub-lowstock-alert"`,
-		`id="hub-alerts-strip"`,
+		`id="hub-alerts-band"`, "صنف وصل للحد الأدنى في المخزون",
+		`href="/products">عرض المنتجات<`, `data-dismiss="hub-alerts-band"`,
+		`data-alerts-sig="`, "cashierpos_hub_alerts_dismissed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("low-stock hub missing %q", want)
 		}
 	}
+	if n := strings.Count(body, "صنف وصل للحد الأدنى في المخزون"); n != 1 {
+		t.Errorf("low-stock sentence: want exactly 1 occurrence in the band, got %d", n)
+	}
+	// The four old banners and the old strip are gone — one band only.
+	for _, gone := range []string{
+		`id="hub-lowstock-alert"`, `id="hub-alerts-strip"`,
+		`id="hub-shift-prompt"`, `id="hub-inventory-alert"`,
+		`id="hub-payables-reminder"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Errorf("hub still contains the old banner %q", gone)
+		}
+	}
 
-	// Pending evidence adds the second strip line.
+	// Pending evidence adds the second band line.
 	code, resp := e.postJSON(admin, "/api/staff/orders", orderBody("عميل دليل", "AWAITING_VERIFICATION"))
 	if code != http.StatusCreated {
 		t.Fatalf("intake evidence order: want 201, got %d %v", code, resp)
 	}
 	body = hubBody(t, e, admin)
 	if !strings.Contains(body, "بانتظار مراجعة دليل الدفع") {
-		t.Error("hub strip must combine the pending-evidence count")
+		t.Error("hub band must combine the pending-evidence count")
 	}
 }
 
@@ -316,16 +338,17 @@ func TestParityHub_StartupInventoryPopup(t *testing.T) {
 	}
 	body := hubBody(t, e, admin)
 	for _, want := range []string{
-		`id="hub-inventory-alert"`, "صنف منتهي الصلاحية", "صنف ينتهي خلال 7 أيام",
-		`data-dismiss="hub-inventory-alert"`,
+		`id="hub-alerts-band"`, "صنف منتهي الصلاحية", "صنف ينتهي خلال 7 أيام",
+		`data-dismiss="hub-alerts-band"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("admin hub startup inventory popup missing %q", want)
+			t.Errorf("admin hub startup inventory items missing %q", want)
 		}
 	}
-	// Admin/Manager-only: a cashier never sees the startup popup.
-	if body := hubBody(t, e, e.cashierClient()); strings.Contains(body, `id="hub-inventory-alert"`) {
-		t.Error("cashier hub must not show the Admin/Manager startup inventory popup")
+	// Admin/Manager-only: a cashier never sees the startup inventory
+	// items (their band, if any, holds only their own items).
+	if body := hubBody(t, e, e.cashierClient()); strings.Contains(body, "صنف منتهي الصلاحية") || strings.Contains(body, "صنف ينتهي خلال 7 أيام") {
+		t.Error("cashier hub must not show the Admin/Manager startup inventory items")
 	}
 }
 
@@ -335,21 +358,24 @@ func TestParityHub_ShiftPrompt(t *testing.T) {
 
 	body := hubBody(t, e, cash)
 	for _, want := range []string{
-		`id="hub-shift-prompt"`, "لا يوجد شيفت مفتوح",
-		`href="/shifts">فتح شاشة الشيفت<`, `data-dismiss="hub-shift-prompt"`,
+		`id="hub-alerts-band"`, "لا يوجد شيفت مفتوح",
+		`href="/shifts">فتح شاشة الشيفت<`, `data-dismiss="hub-alerts-band"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no-shift hub prompt missing %q", want)
 		}
 	}
-	// Warehouse has no shift concept: no prompt.
-	if body := hubBody(t, e, e.warehouseClient()); strings.Contains(body, `id="hub-shift-prompt"`) {
+	if strings.Contains(body, `id="hub-shift-prompt"`) {
+		t.Error("hub still contains the old standalone shift prompt banner")
+	}
+	// Warehouse has no shift concept: no prompt item in its band.
+	if body := hubBody(t, e, e.warehouseClient()); strings.Contains(body, "لا يوجد شيفت مفتوح") {
 		t.Error("warehouse hub must not show the shift prompt")
 	}
 	// Open shift: prompt gone, open-state line shown instead.
 	e.openShift(cash, 0)
 	body = hubBody(t, e, cash)
-	if strings.Contains(body, `id="hub-shift-prompt"`) {
+	if strings.Contains(body, "لا يوجد شيفت مفتوح") {
 		t.Error("open-shift hub must not show the no-shift prompt")
 	}
 	if !strings.Contains(body, "شيفت مفتوح") {

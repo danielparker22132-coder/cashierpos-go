@@ -51,7 +51,7 @@ func TestParityFix10_ShiftPageOpenShiftLiveExpected(t *testing.T) {
 			row["ExpectedBalance"], row["ActualBalance"], row["Difference"], row["DifferenceStatus"], row["IsOpen"])
 	}
 	// The rendered page's ShiftsToday row shows 180.00 too — the
-	// summary above it renders <strong>180.00 …</strong>, so the
+	// summary above it renders <span class="strong">180.00 …</span>, so the
 	// plain table cell pins the row specifically.
 	code, page := e.get(adm, "/shifts")
 	if code != http.StatusOK {

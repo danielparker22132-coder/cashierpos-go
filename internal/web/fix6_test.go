@@ -56,26 +56,37 @@ func TestFix6_NewCTAsArePrimaryButtons(t *testing.T) {
 
 	if code, body := e.get(admin, "/users"); code != http.StatusOK {
 		t.Fatalf("GET /users: want 200, got %d", code)
-	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/users/new">+ مستخدم جديد</a>`) {
-		t.Fatalf("GET /users: '+ مستخدم جديد' is not a btn-primary button")
+	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/users/new">`) ||
+		!strings.Contains(body, "مستخدم جديد</a>") ||
+		strings.Contains(body, `+ مستخدم جديد`) ||
+		!strings.Contains(body, `<path d="M5 12h14"/>`) {
+		t.Fatalf("GET /users: '+ مستخدم جديد' is not a btn-primary button with the icon-plus glyph")
 	}
 	if code, body := e.get(admin, "/notifications/manage"); code != http.StatusOK {
 		t.Fatalf("GET /notifications/manage: want 200, got %d", code)
-	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/notifications/new">+ إنشاء تنبيه</a>`) {
-		t.Fatalf("GET /notifications/manage: '+ إنشاء تنبيه' is not a btn-primary button")
+	} else if !strings.Contains(body, `<a class="btn btn-primary" href="/notifications/new">`) ||
+		!strings.Contains(body, "إنشاء تنبيه</a>") ||
+		strings.Contains(body, `+ إنشاء تنبيه`) ||
+		!strings.Contains(body, `<path d="M5 12h14"/>`) {
+		t.Fatalf("GET /notifications/manage: '+ إنشاء تنبيه' is not a btn-primary button with the icon-plus glyph")
 	}
 }
 
-// TestFix6_DialogStringsHaveNoTrailingPeriod guards R6-L2: every
-// confirm()/alert() string literal in every template must not end with
-// a period. Dialog strings are visible UI text, not exempt paragraphs.
+// TestFix6_DialogStringsHaveNoTrailingPeriod guards R6-L2, reworked
+// for the shared styled confirm (D3, unslop round 2): native
+// confirm()/alert() calls are gone from every template — the one
+// <dialog> in layout.html asks through data-confirm="…" strings — so
+// the scan now asserts zero native calls remain AND that every
+// data-confirm string still ends without a period. Dialog strings are
+// visible UI text, not exempt paragraphs.
 func TestFix6_DialogStringsHaveNoTrailingPeriod(t *testing.T) {
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
 	root := filepath.Join(filepath.Dir(file), "templates")
-	re := regexp.MustCompile(`(?:confirm|alert)\('([^']*)'\)`)
+	nativeRe := regexp.MustCompile(`(?:confirm|alert)\('([^']*)'\)`)
+	attrRe := regexp.MustCompile(`data-confirm="([^"]*)"`)
 	var checked int
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -88,7 +99,10 @@ func TestFix6_DialogStringsHaveNoTrailingPeriod(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+		for _, m := range nativeRe.FindAllStringSubmatch(string(b), -1) {
+			t.Errorf("%s: native dialog call remains: %q", path, m[0])
+		}
+		for _, m := range attrRe.FindAllStringSubmatch(string(b), -1) {
 			checked++
 			if strings.HasSuffix(strings.TrimSpace(m[1]), ".") {
 				t.Errorf("%s: dialog string ends with a period: %q", path, m[1])
@@ -100,7 +114,7 @@ func TestFix6_DialogStringsHaveNoTrailingPeriod(t *testing.T) {
 		t.Fatalf("walk templates: %v", err)
 	}
 	if checked == 0 {
-		t.Fatal("no confirm()/alert() strings found — scan is vacuous")
+		t.Fatal("no data-confirm strings found — scan is vacuous")
 	}
 	t.Logf("checked %d dialog strings", checked)
 }

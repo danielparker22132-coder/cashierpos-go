@@ -195,16 +195,14 @@ func TestParityFixUI_LowStockSentenceOnce(t *testing.T) {
 	e := readyEnv(t, false)
 	admin := e.adminClient()
 
-	// Quiet zero state: the sentence occurs nowhere, no strip at all.
+	// Quiet zero state: the sentence occurs nowhere.
 	if body := hubBody(t, e, admin); strings.Count(body, "صنف وصل للحد الأدنى في المخزون") != 0 {
 		t.Error("fresh hub must not contain the low-stock sentence")
-	} else if strings.Contains(body, `id="hub-alerts-strip"`) {
-		t.Error("hub strip must be hidden entirely at 0")
 	}
 
 	// Seed a product at/below minimum: the sentence occurs exactly 1×,
-	// in the persistent strip — the dismissible alert keeps a shorter
-	// wording and stays dismissible.
+	// in the consolidated alerts band — one dismiss button for the
+	// whole band, its dismissal persisted in localStorage.
 	pid := e.createProduct(admin, "PFXLOW", "صنف منخفض", "10.00", "5")
 	if _, err := e.store.DB.Exec(`UPDATE Products SET MinQuantity = Quantity + 1000 WHERE ProductID=?`, pid); err != nil {
 		t.Fatalf("force low stock: %v", err)
@@ -213,25 +211,16 @@ func TestParityFixUI_LowStockSentenceOnce(t *testing.T) {
 	if n := strings.Count(body, "صنف وصل للحد الأدنى في المخزون"); n != 1 {
 		t.Errorf("low-stock sentence: want exactly 1 occurrence, got %d", n)
 	}
-	if !strings.Contains(body, `id="hub-alerts-strip"`) {
-		t.Error("hub must keep the persistent alerts strip with the low-stock sentence")
+	if !strings.Contains(body, `id="hub-alerts-band"`) {
+		t.Error("hub must keep the consolidated alerts band with the low-stock sentence")
 	}
-	if !strings.Contains(body, `id="hub-lowstock-alert"`) {
-		t.Error("hub must keep the dismissible low-stock alert")
+	if !strings.Contains(body, `data-dismiss="hub-alerts-band"`) {
+		t.Error("consolidated alerts band must keep its dismiss button")
 	}
-	if !strings.Contains(body, `data-dismiss="hub-lowstock-alert"`) {
-		t.Error("dismissible low-stock alert must keep its dismiss button")
-	}
-	// The alert itself must not repeat the sentence: extract it and check.
-	start := strings.Index(body, `id="hub-lowstock-alert"`)
-	if start < 0 {
-		t.Fatal("hub-lowstock-alert not found")
-	}
-	seg := body[start:]
-	if end := strings.Index(seg, "</div>"); end >= 0 {
-		seg = seg[:end]
-	}
-	if strings.Contains(seg, "صنف وصل للحد الأدنى في المخزون") {
-		t.Error("dismissible low-stock alert still repeats the strip sentence")
+	// The old separate alert and strip are gone — one band only.
+	for _, gone := range []string{`id="hub-lowstock-alert"`, `id="hub-alerts-strip"`} {
+		if strings.Contains(body, gone) {
+			t.Errorf("hub still contains the old element %q", gone)
+		}
 	}
 }
