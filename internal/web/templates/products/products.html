@@ -5,7 +5,7 @@
     <input name="q" value="{{index .Data "q"}}" placeholder="اسم المنتج أو الباركود">
   </label>
   <button type="submit">بحث</button>
-  {{if index .Data "canManage"}}<a class="btn btn-primary" href="/products/new">+ منتج جديد</a>{{end}}
+  {{if index .Data "canManage"}}<a class="btn btn-primary" href="/products/new">{{template "icon-plus"}} منتج جديد</a>{{end}}
 </form>
 
 {{if index .Data "low"}}

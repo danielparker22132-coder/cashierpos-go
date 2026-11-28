@@ -63,10 +63,10 @@
    bell keeps its global 5 s poll in layout.html, untouched here. */}}
 <div class="bells">
   {{if can .User "view_audit"}}{{if gt .UnreadAudit 0}}
-    <a class="bell-link" href="/audit">{{template "icon-bell"}} تنبيهات التدقيق <span class="count num">{{.UnreadAudit}}</span></a>
+    <a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-bell"}} تنبيهات التدقيق <span class="count num">{{.UnreadAudit}}</span></a>
   {{end}}{{end}}
   {{if gt .UnreadNotif 0}}
-  <a class="bell-link" href="/notifications">{{template "icon-bell"}} التنبيهات <span class="count num">{{.UnreadNotif}}</span></a>
+  <a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.UnreadNotif}}</span></a>
   {{end}}
 </div>
 
@@ -163,13 +163,13 @@
 
 <div class="hub-panel" id="hub-panel-s1"><div class="hub">
   {{if can .User "open_shift"}}<a class="card" href="/shifts"><span class="card-icon">{{template "icon-clock"}}</span><span class="card-title">الشيفت</span><span class="card-desc">فتح وإغلاق وحركات الدرج</span></a>{{end}}
-  {{if can .User "open_shift"}}<a class="card" href="/shifts"><span class="card-icon">{{template "icon-clock"}}</span><span class="card-title">حالة الشيفت</span><span class="card-desc">حالة شيفت اليوم</span></a>{{end}}
-  {{if or (can .User "move_cashbox") (can .User "view_all_cashbox")}}<a class="card" href="/shifts"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">النقدية والدرج</span><span class="card-desc">نقدية ودرج الشيفت</span></a>{{end}}
+  {{if can .User "open_shift"}}<a class="card" href="/shifts"><span class="card-icon">{{template "icon-info"}}</span><span class="card-title">حالة الشيفت</span><span class="card-desc">حالة شيفت اليوم</span></a>{{end}}
+  {{if or (can .User "move_cashbox") (can .User "view_all_cashbox")}}<a class="card" href="/shifts"><span class="card-icon">{{template "icon-wallet"}}</span><span class="card-title">النقدية والدرج</span><span class="card-desc">نقدية ودرج الشيفت</span></a>{{end}}
 </div></div>
 
 <div class="hub-panel" id="hub-panel-s2" hidden><div class="hub">
   {{if can .User "view_products"}}<a class="card" href="/products"><span class="card-icon">{{template "icon-box"}}</span><span class="card-title">المنتجات</span><span class="card-desc">أصناف وأسعار ومخزون</span></a>{{end}}
-  {{if can .User "view_stock"}}<a class="card" href="/products"><span class="card-icon">{{template "icon-box"}}</span><span class="card-title">المخزون</span><span class="card-desc">كميات المخزون المتاحة</span></a>{{end}}
+  {{if can .User "view_stock"}}<a class="card" href="/products"><span class="card-icon">{{template "icon-database"}}</span><span class="card-title">المخزون</span><span class="card-desc">كميات المخزون المتاحة</span></a>{{end}}
   {{if can .User "stocktake_count"}}<a class="card" href="/stocktake"><span class="card-icon">{{template "icon-clipboard"}}</span><span class="card-title">الجرد بالباركود</span><span class="card-desc">جلسات جرد المخزون</span></a>{{end}}
   {{/* FIX-12 SW-L10: supervisor views the vendors list/detail
      (both are login-open server-side) although they cannot manage
@@ -177,7 +177,7 @@
      distinguishes them from cashier/warehouse here (cashier already
      sees it via create_vendor). */}}
   {{if or (can .User "manage_vendors") (can .User "create_vendor") (can .User "view_reports")}}<a class="card" href="/vendors"><span class="card-icon">{{template "icon-factory"}}</span><span class="card-title">الموردون</span><span class="card-desc">موردون وفواتير شراء</span></a>{{end}}
-  {{if can .User "view_payables"}}<a class="card" href="/payables"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">المستحقات</span><span class="card-desc">مستحقات الموردين والسداد</span></a>{{end}}
+  {{if can .User "view_payables"}}<a class="card" href="/payables"><span class="card-icon">{{template "icon-calendar"}}</span><span class="card-title">المستحقات</span><span class="card-desc">مستحقات الموردين والسداد</span></a>{{end}}
   {{if can .User "view_transfers"}}<a class="card" href="/transfers"><span class="card-icon">{{template "icon-undo"}}</span><span class="card-title">التحويلات</span><span class="card-desc">تحويلات بين المستخدمين</span></a>{{end}}
   {{if can .User "view_zones"}}<a class="card" href="/zones"><span class="card-icon">{{template "icon-gear"}}</span><span class="card-title">مناطق التوصيل</span><span class="card-desc">مناطق ورسوم التوصيل</span></a>{{end}}
 </div></div>
@@ -187,26 +187,26 @@
   {{/* FIX-12 SW-L10: courier debts were reachable only by direct URL. */}}
   {{if can .User "view_courier_debts"}}<a class="card" href="/courier-debts"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">ديون المناديب</span><span class="card-desc">ديون المناديب والتسوية</span></a>{{end}}
   {{if can .User "view_reports"}}<a class="card" href="/reports/sales"><span class="card-icon">{{template "icon-receipt"}}</span><span class="card-title">الفواتير</span><span class="card-desc">قائمة فواتير المبيعات</span></a>{{end}}
-  {{if can .User "view_customer_report"}}<a class="card" href="/reports/customer"><span class="card-icon">{{template "icon-users"}}</span><span class="card-title">تقرير العملاء</span><span class="card-desc">مبيعات وديون العملاء</span></a>{{end}}
+  {{if can .User "view_customer_report"}}<a class="card" href="/reports/customer"><span class="card-icon">{{template "icon-doc"}}</span><span class="card-title">تقرير العملاء</span><span class="card-desc">مبيعات وديون العملاء</span></a>{{end}}
   {{if can .User "manage_promotions"}}<a class="card" href="/promotions"><span class="card-icon">{{template "icon-gift"}}</span><span class="card-title">العروض والترويج</span><span class="card-desc">عروض وخصومات</span></a>{{end}}
   {{if can .User "do_return"}}<a class="card" href="/returns"><span class="card-icon">{{template "icon-undo"}}</span><span class="card-title">المرتجعات</span><span class="card-desc">إرجاع أصناف من فاتورة</span></a>{{end}}
 </div></div>
 
 <div class="hub-panel" id="hub-panel-s4" hidden><div class="hub">
   {{if can .User "view_reports"}}<a class="card" href="/reports"><span class="card-icon">{{template "icon-chart"}}</span><span class="card-title">التقارير</span><span class="card-desc">مبيعات وأرباح وديون</span></a>{{end}}
-  {{if can .User "view_profit_analysis"}}<a class="card" href="/reports/profit-analysis"><span class="card-icon">{{template "icon-chart"}}</span><span class="card-title">تحليل الربح</span><span class="card-desc">أرباح المنتجات والفترات</span></a>{{end}}
-  {{if can .User "view_return_analysis"}}<a class="card" href="/reports/returns"><span class="card-icon">{{template "icon-undo"}}</span><span class="card-title">تحليل المرتجعات</span><span class="card-desc">مرتجعات وأسبابها</span></a>{{end}}
+  {{if can .User "view_profit_analysis"}}<a class="card" href="/reports/profit-analysis"><span class="card-icon">{{template "icon-tag"}}</span><span class="card-title">تحليل الربح</span><span class="card-desc">أرباح المنتجات والفترات</span></a>{{end}}
+  {{if can .User "view_return_analysis"}}<a class="card" href="/reports/returns"><span class="card-icon">{{template "icon-search"}}</span><span class="card-title">تحليل المرتجعات</span><span class="card-desc">مرتجعات وأسبابها</span></a>{{end}}
   {{if can .User "view_payment_report"}}<a class="card" href="/reports/payments"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">تقرير طرق الدفع</span><span class="card-desc">نقدي وفيزا ومحافظ</span></a>{{end}}
-  {{if can .User "shift_monitor"}}<a class="card" href="/shifts/monitor"><span class="card-icon">{{template "icon-search"}}</span><span class="card-title">مراقبة الشيفتات</span><span class="card-desc">متابعة شيفتات الموظفين</span></a>{{end}}
-  {{if can .User "access_dashboard"}}<a class="card" href="/dashboard"><span class="card-icon">{{template "icon-chart"}}</span><span class="card-title">لوحة تحكم المدير</span><span class="card-desc">مؤشرات وإدارة المتجر</span></a>{{end}}
+  {{if can .User "shift_monitor"}}<a class="card" href="/shifts/monitor"><span class="card-icon">{{template "icon-clock"}}</span><span class="card-title">مراقبة الشيفتات</span><span class="card-desc">متابعة شيفتات الموظفين</span></a>{{end}}
+  {{if can .User "access_dashboard"}}<a class="card" href="/dashboard"><span class="card-icon">{{template "icon-database"}}</span><span class="card-title">لوحة تحكم المدير</span><span class="card-desc">مؤشرات وإدارة المتجر</span></a>{{end}}
 </div></div>
 
 <div class="hub-panel" id="hub-panel-s5" hidden><div class="hub">
   {{if can .User "manage_users"}}<a class="card" href="/users"><span class="card-icon">{{template "icon-user"}}</span><span class="card-title">المستخدمون</span><span class="card-desc">حسابات وأدوار</span></a>{{end}}
-  {{if can .User "register_expense"}}<a class="card" href="/expenses"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">المصروفات</span><span class="card-desc">تسجيل مصروف جديد</span></a>{{end}}
+  {{if can .User "register_expense"}}<a class="card" href="/expenses"><span class="card-icon">{{template "icon-minus"}}</span><span class="card-title">المصروفات</span><span class="card-desc">تسجيل مصروف جديد</span></a>{{end}}
   {{if can .User "view_attendance"}}<a class="card" href="/attendance"><span class="card-icon">{{template "icon-calendar"}}</span><span class="card-title">الحضور</span><span class="card-desc">حضور وانصراف الموظفين</span></a>{{end}}
   {{if can .User "access_daily_close"}}<a class="card" href="/dailyclose"><span class="card-icon">{{template "icon-lock"}}</span><span class="card-title">الإغلاق اليومي</span><span class="card-desc">إغلاق يوم العمل</span></a>{{end}}
-  {{if can .User "view_audit"}}<a class="card" href="/audit"><span class="card-icon">{{template "icon-search"}}</span><span class="card-title">التدقيق</span><span class="card-desc">إجراءات وتنبيهات التدقيق</span></a>{{end}}
+  {{if can .User "view_audit"}}<a class="card" href="/audit"><span class="card-icon">{{template "icon-shield"}}</span><span class="card-title">التدقيق</span><span class="card-desc">إجراءات وتنبيهات التدقيق</span></a>{{end}}
   {{if can .User "access_settings"}}<a class="card" href="/settings"><span class="card-icon">{{template "icon-gear"}}</span><span class="card-title">الإعدادات</span><span class="card-desc">المحل والنسخ الاحتياطي</span></a>{{end}}
   <a class="card" href="/notifications"><span class="card-icon">{{template "icon-bell"}}</span><span class="card-title">التنبيهات</span><span class="card-desc">تنبيهاتك غير المقروءة {{if gt .UnreadNotif 0}}<span class="count num">{{.UnreadNotif}}</span>{{end}}</span></a>
 </div></div>
