@@ -95,3 +95,49 @@ func TestFix23_MonitorCashBoxOverflowRendersMessage(t *testing.T) {
 		t.Fatalf("GET /shifts/monitor: body still shows a 0.00 expected drawer (head %q)", truncate(body, 300))
 	}
 }
+
+// TestRound4_DashboardAuditTableFullWidth: review-3 I1 fixed the
+// open-shifts datetime wrapping but left the same risk on the audit
+// table — its datetime wrapped mid-value onto 3 lines in the narrow
+// card (coordinator-verified live, 2026-11-28: 3 text rects, 196px
+// row). The audit section is now dash-wide and its date cells carry
+// class num (nowrap), so the datetime stays on one line. Also pins
+// the open-shifts section still dash-wide (round-4 item 6).
+func TestRound4_DashboardAuditTableFullWidth(t *testing.T) {
+	e := newEnv(t, false)
+	e.seedUsers()
+	e.changeAdminPassword()
+	admin := e.adminClient()
+	adminID := fix23E2EAdminID(e)
+	if _, err := e.store.DB.Exec(`INSERT INTO AuditLog(UserID,UserName,ActionType,Notes,LogDate)
+		VALUES(?, 'admin', 'إنشاء فاتورة', 'إنشاء فاتورة 1 — الصافي 30.00 ج.م', ?)`,
+		adminID, store.Now()); err != nil {
+		t.Fatalf("insert audit row: %v", err)
+	}
+	code, body := e.get(admin, "/dashboard")
+	if code != 200 {
+		t.Fatalf("GET /dashboard: status = %d, want 200 (body head %q)", code, truncate(body, 200))
+	}
+	auditIdx := strings.Index(body, "أحدث سجل التدقيق")
+	if auditIdx < 0 {
+		t.Fatalf("GET /dashboard: audit heading missing (head %q)", truncate(body, 300))
+	}
+	sectionIdx := strings.LastIndex(body[:auditIdx], "<section")
+	if sectionIdx < 0 || !strings.Contains(body[sectionIdx:auditIdx], `class="dash-wide"`) {
+		t.Fatalf("audit section is not dash-wide")
+	}
+	if !strings.Contains(body, `<th class="num">التاريخ</th>`) {
+		t.Fatalf("audit date header lacks class num")
+	}
+	if !strings.Contains(body[auditIdx:], `<td class="num">`) {
+		t.Fatalf("audit date cell lacks class num")
+	}
+	shiftsIdx := strings.Index(body, "الشيفتات المفتوحة")
+	if shiftsIdx < 0 {
+		t.Fatalf("GET /dashboard: open-shifts heading missing")
+	}
+	secIdx := strings.LastIndex(body[:shiftsIdx], "<section")
+	if secIdx < 0 || !strings.Contains(body[secIdx:shiftsIdx], `class="dash-wide"`) {
+		t.Fatalf("open-shifts section lost dash-wide")
+	}
+}

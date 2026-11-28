@@ -50,10 +50,10 @@
 {{else}}<p>لا توجد أرصدة موردين</p>{{end}}
 </section>
 
-<section>
+<section class="dash-wide">
 <h2>أحدث سجل التدقيق</h2>
-{{if .Data.RecentAudit}}<div class="table-wrap"><table><thead><tr><th>التاريخ</th><th>المستخدم</th><th>الإجراء</th><th>ملاحظات</th></tr></thead><tbody>
-{{range .Data.RecentAudit}}<tr><td>{{.LogDate}}</td><td>{{.UserName}}</td><td>{{.ActionType}}</td><td>{{.Notes}}</td></tr>{{end}}</tbody></table></div>
+{{if .Data.RecentAudit}}<div class="table-wrap"><table><thead><tr><th class="num">التاريخ</th><th>المستخدم</th><th>الإجراء</th><th>ملاحظات</th></tr></thead><tbody>
+{{range .Data.RecentAudit}}<tr><td class="num">{{.LogDate}}</td><td>{{.UserName}}</td><td>{{.ActionType}}</td><td>{{.Notes}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد سجلات</p>{{end}}
 </section>
 </div>
