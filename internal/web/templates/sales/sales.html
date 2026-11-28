@@ -301,7 +301,7 @@
         '<td><input type="number" step="0.01" min="0" value="'+(ln.price/100).toFixed(2)+'" data-i="'+i+'" data-f="price" class="cart-input"'+(canEditPrice?'':' disabled')+'>'+(avgApprox?'<span title="سعر متوسط تقريبي">≈</span>':'')+'</td>'+
         '<td><input type="number" step="0.01" min="0" value="'+(ln.disc/100).toFixed(2)+'" data-i="'+i+'" data-f="disc" class="cart-input"'+(canDiscount?'':' disabled')+'></td>'+
         '<td class="num">'+fmt(total)+'</td>'+
-        '<td><button type="button" class="btn-small" data-del="'+i+'">حذف</button></td>';
+        '<td><button type="button" class="btn btn-small" data-del="'+i+'">حذف</button></td>';
       tbody.appendChild(tr);
       // Hidden inputs are emitted per PART (not per row), so the server
       // receives each addition at its own price and merges them into

@@ -1,9 +1,9 @@
 {{template "chrome-top" .}}
 {{$inv := index .Data "invoice"}}
 <style>@media print { header, nav, footer, .no-print { display: none !important; } }</style>
-<div style="max-width:800px;margin:0 auto">
-  <h1 style="text-align:center">{{.StoreName}}</h1>
-  <p style="text-align:center">فاتورة مبيعات رقم {{$inv.Summary.Number}} — {{$inv.Summary.Date}}</p>
+<div class="print-sheet">
+  <h1>{{.StoreName}}</h1>
+  <p class="print-center">فاتورة مبيعات رقم {{$inv.Summary.Number}} — {{$inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}} | طريقة الدفع: {{payMethodAr $inv.Summary.PaymentMethod}}</p>
   <table>
     <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الخصم</th><th>الإجمالي</th></tr></thead>
