@@ -36,10 +36,10 @@
 {{else}}<p>لا توجد ديون</p>{{end}}
 </section>
 
-<section>
+<section class="dash-wide">
 <h2>الشيفتات المفتوحة</h2>
-{{if .Data.Shifts}}<div class="table-wrap"><table><thead><tr><th>الكاشير</th><th>التاريخ</th><th>وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr></thead><tbody>
-{{range .Data.Shifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td>{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</tbody></table></div>
+{{if .Data.Shifts}}<div class="table-wrap"><table><thead><tr><th>الكاشير</th><th>التاريخ</th><th class="num">وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr></thead><tbody>
+{{range .Data.Shifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td class="num">{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</tbody></table></div>
 {{else}}<p>لا توجد شيفتات مفتوحة</p>{{end}}
 </section>
 

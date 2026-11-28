@@ -157,7 +157,7 @@ input,select,textarea{
    program (jony's rule). Text-like inputs and textareas only: buttons,
    checkboxes, radios, hidden and submit inputs are excluded, and
    labels, headings, table cells and navigation are untouched. */
-input:not([type]),input[type="text"],input[type="number"],input[type="date"],input[type="password"],input[type="search"],input[type="tel"],input[type="email"],input[type="url"],select,textarea{text-align:center}
+input:not([type]),input[type="text"],input[type="number"],input[type="date"],input[type="datetime-local"],input[type="password"],input[type="search"],input[type="tel"],input[type="email"],input[type="url"],select,textarea{text-align:center}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 button,.btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -283,6 +283,10 @@ body.dark .btn-danger:hover{background:#f5f5f5}
   border-top:1px solid var(--border-strong);
   border-bottom:1px solid var(--border-strong);
   padding:8px 12px;
+  /* Round-4 I4: one alignment on all three surfaces — start-aligned
+     (right in RTL), never centered. The hub row and the print view
+     used to center the strip; the detail view already started it. */
+  text-align:start;
 }
 .strong{font-weight:600}
 .print-sheet{max-width:800px;margin:0 auto}
@@ -314,6 +318,12 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .dash-grid section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
 .dash-grid section h2{margin:0 0 8px;font-size:16px}
 .dash-grid section table{margin:0}
+/* Round-4 I1: the open-shifts table has 5 columns — it cannot live in
+   a ~356px dash-grid card (its 5th column scrolled out of view at
+   1280px with no affordance). A .dash-wide section spans the full
+   grid width, like the latest-invoices table above the grid; content
+   and section order are unchanged. */
+.dash-grid section.dash-wide{grid-column:1/-1}
 
 /* ---- Tables ---- */
 table{width:100%;border-collapse:collapse;background:var(--surface);margin:12px 0}

@@ -637,13 +637,15 @@ func TestExpiryRules_PromoEmptyAndWindowRoundTrip(t *testing.T) {
 	// Start + end round-trip (what the JS computes for شهر from today
 	// is covered by the JS test; here the stored window is verified).
 	// Stored values are normalized to datetimes: start 00:00:00, end
-	// 23:59:59 of the given days.
+	// 23:59:59 of the given days — asserted exactly, not by date
+	// prefix (round-4: the prefix assertion let a 59-second end
+	// narrowing pass unnoticed).
 	expiryCreateOffer(t, e, admin, pid, "عرض بمدة", "2026-01-15", "2026-02-15")
-	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض بمدة"); !strings.HasPrefix(got, "2026-01-15") {
-		t.Fatalf("window offer StartAt = %q, want prefix 2026-01-15", got)
+	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض بمدة"); got != "2026-01-15 00:00:00" {
+		t.Fatalf("window offer StartAt = %q, want 2026-01-15 00:00:00", got)
 	}
-	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض بمدة"); !strings.HasPrefix(got, "2026-02-15") {
-		t.Fatalf("window offer EndAt = %q, want prefix 2026-02-15", got)
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض بمدة"); got != "2026-02-15 23:59:59" {
+		t.Fatalf("window offer EndAt = %q, want 2026-02-15 23:59:59", got)
 	}
 	if !strings.Contains(e.getBody(admin, "/promotions"), "عرض بمدة") {
 		t.Fatalf("created offer missing from /promotions list")
@@ -654,8 +656,8 @@ func TestExpiryRules_PromoEmptyAndWindowRoundTrip(t *testing.T) {
 	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض نهاية فقط"); got != "" {
 		t.Fatalf("end-only offer StartAt = %q, want empty", got)
 	}
-	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض نهاية فقط"); !strings.HasPrefix(got, "2027-01-15") {
-		t.Fatalf("end-only offer EndAt = %q, want prefix 2027-01-15", got)
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض نهاية فقط"); got != "2027-01-15 23:59:59" {
+		t.Fatalf("end-only offer EndAt = %q, want 2027-01-15 23:59:59", got)
 	}
 }
 
@@ -713,6 +715,51 @@ func TestExpiryRules_PromoTimedWindowRoundTrip(t *testing.T) {
 	}
 	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض موقوت معدل"); got != "2026-11-30 12:00:00" {
 		t.Fatalf("after name-only edit EndAt = %q, want 2026-11-30 12:00:00 (time part lost)", got)
+	}
+}
+
+// Round-4 (review-3 G1/H-F2): the duration picker emits a bare
+// T23:59 end, and dateTimeLocal renders a stored 23:59:59 back as
+// T23:59 — both must store as the end of the day, 23:59:59, not
+// 23:59:00. A promo used to go dead 59 seconds early on its last
+// day, and a name-only edit-save silently narrowed a date-only
+// promo's window by the same 59 seconds.
+func TestExpiryRules_PromoPickerEnd2359Stores235959(t *testing.T) {
+	e, admin, _, _ := fix25BEnv(t)
+	pid := e.createProduct(admin, "EX-O3", "سكر عرض آخر اليوم", "50.00", "100")
+
+	// Picker-emitted values, exactly as the browser sends them.
+	expiryCreateOffer(t, e, admin, pid, "عرض آخر اليوم", "2026-12-01T00:00", "2026-12-05T23:59")
+	if got := expiryQueryString(t, e, `SELECT COALESCE(StartAt,'') FROM Offers WHERE Name=?`, "عرض آخر اليوم"); got != "2026-12-01 00:00:00" {
+		t.Fatalf("picker offer StartAt = %q, want 2026-12-01 00:00:00", got)
+	}
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض آخر اليوم"); got != "2026-12-05 23:59:59" {
+		t.Fatalf("picker offer EndAt = %q, want 2026-12-05 23:59:59 (bare T23:59 lost 59s)", got)
+	}
+
+	// The edit form renders the stored end back as T23:59 ...
+	idStr := expiryQueryString(t, e, `SELECT CAST(OfferID AS TEXT) FROM Offers WHERE Name=?`, "عرض آخر اليوم")
+	code, body := e.get(admin, "/promotions/"+idStr+"/edit")
+	if code != http.StatusOK {
+		t.Fatalf("GET /promotions/%s/edit: status = %d, want 200", idStr, code)
+	}
+	if !strings.Contains(body, `type="datetime-local" name="end_at" value="2026-12-05T23:59"`) {
+		t.Fatalf("edit form lacks end_at value 2026-12-05T23:59")
+	}
+
+	// ... and a name-only edit-save preserves the 23:59:59 end.
+	v := url.Values{
+		"name": {"عرض آخر اليوم معدل"}, "type": {"product_pct"}, "percent": {"10"},
+		"start_at": {"2026-12-01T00:00"}, "end_at": {"2026-12-05T23:59"},
+		"is_active": {"1"}, "target_type": {"product"},
+		"target_id": {strconv.FormatInt(pid, 10)}, "target_name": {""}, "target_qty": {"1"},
+	}
+	code, loc, body := e.postFormLoc(admin, "/promotions/"+idStr+"/edit", v)
+	if code != http.StatusSeeOther || loc != "/promotions" {
+		t.Fatalf("edit offer (name only): want 303 to /promotions, got %d loc=%q body=%q", code, loc, truncate(body, 300))
+	}
+	if got := expiryQueryString(t, e, `SELECT COALESCE(EndAt,'') FROM Offers WHERE Name=?`, "عرض آخر اليوم معدل"); got != "2026-12-05 23:59:59" {
+		t.Fatalf("after name-only edit EndAt = %q, want 2026-12-05 23:59:59 (edit-save narrowed the window)", got)
 	}
 }
 

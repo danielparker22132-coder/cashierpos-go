@@ -175,8 +175,8 @@
       startInput.value = fmt(today);
     }
     if (startInput && startInput.value) {
-      var datePart = startInput.value.trim().split("T")[0].split(" ")[0];
-      var parts = datePart.split("-");
+      var fmtDatePart = startInput.value.trim().split("T")[0].split(" ")[0];
+      var parts = fmtDatePart.split("-");
       var y = parseInt(parts[0], 10);
       var m = parseInt(parts[1], 10);
       var d = parseInt(parts[2], 10);

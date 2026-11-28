@@ -20,6 +20,10 @@
 .hub-latest{margin:12px 0;padding:20px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
 .hub-latest h2{margin:0 0 8px;font-size:16px}
 .hub-latest-row{text-align:center;color:var(--muted);padding:4px 0}
+/* Round-4 I4: the receipt strip is start-aligned on all three
+   surfaces — this beats the centered .hub-latest-row above for the
+   strip rows only (the empty-state row keeps its centering). */
+.hub-latest-row.receipt-line{text-align:start}
 .hub-alerts-strip{display:flex;gap:8px;flex-wrap:wrap}
 /* Quiet separators between the band's items: a middot between
    consecutive spans, so up to 7 items read as a list, not one
@@ -31,12 +35,16 @@
   <div>
     <h1>الرئيسية</h1>
     {{/* Hub hint names the shift/drawer state this page already
-       knows (open shift + drawer balance, a saved workday, or no
-       open shift) instead of a hint that would fit any product. The
-       no-shift wording is gated on open_shift exactly like the
-       alerts band: warehouse has no shift concept, so it names the
-       drawer state instead. */}}
-    <p class="hint">{{if .Data}}{{if eq .Data.ShiftState "open"}}شيفت مفتوح{{if .Data.HasDrawer}} — رصيد الدرج {{egp .Data.DrawerBalance}}{{end}}{{else if eq .Data.ShiftState "closed_today"}}يوجد يوم عمل محفوظ لهذا اليوم{{else if can .User "open_shift"}}لا يوجد شيفت مفتوح{{else}}لا يوجد درج مفتوح{{end}}{{else}}اختر شاشة من البطاقات أدناه{{end}}</p>
+       knows — but never in the alerts band's own words (round-4 I3):
+       the band already states the shift state in every state (open
+       ok-alert, saved-workday / no-shift span), so the hint must not
+       repeat any band sentence verbatim. Open: the drawer balance
+       only (the ok alert above already says the shift is open).
+       Saved workday / no shift: a differently-worded line. The
+       saved-workday branch is gated on open_shift exactly like the
+       band (round-4 G-N3): warehouse has no shift concept, so it
+       names the drawer state instead. */}}
+    <p class="hint">{{if .Data}}{{if eq .Data.ShiftState "open"}}{{if .Data.HasDrawer}}رصيد الدرج {{egp .Data.DrawerBalance}}{{else}}اختر شاشة من البطاقات أدناه{{end}}{{else if and (eq .Data.ShiftState "closed_today") (can .User "open_shift")}}يوم العمل مغلق — راجع تفاصيله من شاشة الشيفت{{else if can .User "open_shift"}}لم تفتح شيفتًا بعد{{else}}لا يوجد درج مفتوح{{end}}{{else}}اختر شاشة من البطاقات أدناه{{end}}</p>
   </div>
   <div class="clock" id="clock" title="الساعة الحية">--:--:-- | --/--/----</div>
 </div>

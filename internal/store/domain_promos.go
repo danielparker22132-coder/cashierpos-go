@@ -354,6 +354,16 @@ func normalizeEnd(v string) string {
 		return v + " 23:59:59"
 	}
 	if len(v) == 16 {
+		// Round-4 fix (review-3 G1/H-F2): a bare 23:59 with no
+		// seconds is what the duration picker emits for "end of
+		// day", and what dateTimeLocal renders back from a stored
+		// 23:59:59 — so it means 23:59:59, not 23:59:00. Any other
+		// bare HH:MM (e.g. a genuinely timed 12:00 end) still
+		// becomes :00 seconds as before. Values already carrying
+		// seconds pass through unchanged below.
+		if strings.HasSuffix(v, " 23:59") {
+			return v + ":59"
+		}
 		return v + ":00"
 	}
 	return v
@@ -363,14 +373,14 @@ func validateOfferWindow(startAt, endAt string) error {
 	if startAt != "" {
 		if _, err := time.Parse("2006-01-02 15:04:05", normalizeStart(startAt)); err != nil {
 			if _, err2 := time.Parse("2006-01-02", startAt); err2 != nil {
-				return errors.New("تاريخ بداية العرض غير صحيح — استخدم الصيغة YYYY-MM-DD")
+				return errors.New("تاريخ بداية العرض غير صحيح — استخدم الصيغة YYYY-MM-DDTHH:MM")
 			}
 		}
 	}
 	if endAt != "" {
 		if _, err := time.Parse("2006-01-02 15:04:05", normalizeEnd(endAt)); err != nil {
 			if _, err2 := time.Parse("2006-01-02", endAt); err2 != nil {
-				return errors.New("تاريخ نهاية العرض غير صحيح — استخدم الصيغة YYYY-MM-DD")
+				return errors.New("تاريخ نهاية العرض غير صحيح — استخدم الصيغة YYYY-MM-DDTHH:MM")
 			}
 		}
 	}

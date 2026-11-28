@@ -5,7 +5,7 @@
   <h1>{{.StoreName}}</h1>
   {{/* Receipt line — the signature one-liner (number — net total —
      method), the same strip the hub latest-invoices carry. */}}
-  <p class="print-center receipt-line">فاتورة {{$inv.Summary.Number}} — {{egp $inv.Summary.Net}} — {{payMethodAr $inv.Summary.PaymentMethod}}</p>
+  <p class="receipt-line">فاتورة {{$inv.Summary.Number}} — {{egp $inv.Summary.Net}} — {{payMethodAr $inv.Summary.PaymentMethod}}</p>
   <p class="print-center">{{$inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}}</p>
   {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}

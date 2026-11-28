@@ -492,3 +492,78 @@ func TestParityHub_AllRolesRender(t *testing.T) {
 		}
 	}
 }
+
+// Round-4 (review-3 I3 + G-N3): the hub hint must never restate, verbatim,
+// a sentence the alerts band already states — in any shift state — and
+// the saved-workday line must be gated on open_shift like the band.
+// The hint keeps its product-specific content: the drawer balance when
+// a shift is open.
+func TestParityHub_HintNeverDuplicatesBand(t *testing.T) {
+	e := readyEnv(t, false)
+	cash := e.cashierClient()
+
+	// The served hub carries exactly one <p class="hint"> (the header
+	// hint); the band's sentences live in .hub-alerts-strip spans and
+	// the open ok-alert div.
+	hint := func(body string) string {
+		t.Helper()
+		i := strings.Index(body, `<p class="hint">`)
+		if i < 0 {
+			t.Fatal("hub has no hint paragraph")
+		}
+		rest := body[i+len(`<p class="hint">`):]
+		j := strings.Index(rest, "</p>")
+		if j < 0 {
+			t.Fatal("hint paragraph never closes")
+		}
+		return rest[:j]
+	}
+	// Band sentences (hub.html): no hint may contain any of these
+	// verbatim in any state.
+	bandSentences := []string{
+		"لا يوجد شيفت مفتوح",
+		"يوجد يوم عمل محفوظ لهذا اليوم",
+		"شيفت مفتوح",
+	}
+
+	// No shift (cashier): hint names the state in its own words.
+	h := hint(hubBody(t, e, cash))
+	if h == "" {
+		t.Error("no-shift hint is empty")
+	}
+	for _, s := range bandSentences {
+		if strings.Contains(h, s) {
+			t.Errorf("no-shift hint %q repeats band sentence %q", h, s)
+		}
+	}
+
+	// Open shift: hint keeps the drawer balance, nothing else.
+	e.openShift(cash, 50000)
+	h = hint(hubBody(t, e, cash))
+	if !strings.Contains(h, "رصيد الدرج") {
+		t.Errorf("open-shift hint %q must keep the drawer balance", h)
+	}
+	for _, s := range bandSentences {
+		if strings.Contains(h, s) {
+			t.Errorf("open-shift hint %q repeats band sentence %q", h, s)
+		}
+	}
+
+	// Saved workday (closed_today): hint in its own words, gated on
+	// open_shift — and the warehouse never sees the saved-workday line.
+	code, resp := e.postJSON(cash, "/api/shifts/close", map[string]any{})
+	expectOK(t, "close shift", code, resp)
+	h = hint(hubBody(t, e, cash))
+	for _, s := range bandSentences {
+		if strings.Contains(h, s) {
+			t.Errorf("closed_today hint %q repeats band sentence %q", h, s)
+		}
+	}
+	wh := hint(hubBody(t, e, e.warehouseClient()))
+	if strings.Contains(wh, "يوم العمل مغلق") || strings.Contains(wh, "يوجد يوم عمل محفوظ") {
+		t.Errorf("warehouse hint %q must not show the saved-workday line", wh)
+	}
+	if !strings.Contains(wh, "لا يوجد درج مفتوح") {
+		t.Errorf("warehouse hint %q must name the drawer state", wh)
+	}
+}
