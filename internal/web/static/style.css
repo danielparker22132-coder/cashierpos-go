@@ -42,6 +42,7 @@ body.dark{
   --err-bg:#450a0a; --err-text:#fca5a5; --err-border:#7f1d1d;
   --warn-bg:#451a03; --warn-text:#fcd34d; --warn-border:#78350f;
   --header-bg:#18181b; --header-text:#fafafa; --header-muted:#a1a1aa; --header-link:#fdba74;
+  --zebra-dark:#1f1f23;
   --shadow:none;
 }
 html,body{margin:0;padding:0}
@@ -56,8 +57,7 @@ a:hover{text-decoration:underline}
 ::selection{background:var(--accent);color:var(--accent-text)}
 
 /* ---- Icons: one set, 18px, stroke 1.5, currentColor ---- */
-.icon,.pw-eye-open,.pw-eye-closed{width:18px;height:18px;flex:none;vertical-align:-3px}
-a .icon,button .icon,.btn .icon{vertical-align:-4px}
+.icon,.pw-eye-open,.pw-eye-closed{width:18px;height:18px;flex:none;vertical-align:middle}
 
 /* ---- Header ---- */
 header.topbar{
@@ -101,9 +101,9 @@ nav.mainnav{
 @media (max-width:1199px){
   nav.mainnav{flex-wrap:wrap;overflow-x:visible}
 }
-nav.mainnav a{color:var(--text);text-decoration:none;font-weight:500;font-size:14px;padding:4px 6px;border-radius:8px;white-space:nowrap}
+nav.mainnav a{color:var(--text);text-decoration:none;font-weight:500;font-size:14px;padding:6px 12px;border-radius:8px;white-space:nowrap}
 nav.mainnav a:hover{background:var(--surface-muted);text-decoration:none}
-nav.mainnav a.active{color:var(--accent);background:var(--surface-muted);outline:2px solid var(--accent);outline-offset:-2px}
+nav.mainnav a.active{color:var(--accent);background:var(--surface-muted);box-shadow:inset 0 0 0 1px var(--accent)}
 
 /* ---- Layout ---- */
 main{max-width:1250px;margin:0 auto;padding:20px}
@@ -118,8 +118,8 @@ main{max-width:1250px;margin:0 auto;padding:20px}
    still holds at 1280px and above, where the guard does not apply. */
 @media (max-width:1200px){input[name="batch"]{min-width:0 !important;max-width:3.9em !important}}
 h1{margin:0 0 12px;font-size:28px;line-height:1.15;font-weight:500}
-h2{font-size:20px;font-weight:500}
-h3{font-size:16px;font-weight:600}
+h2{margin:16px 0 8px;font-size:20px;font-weight:500}
+h3{margin:16px 0 8px;font-size:16px;font-weight:500}
 footer{text-align:center;color:var(--muted);padding:16px;font-size:12px;border-top:1px solid var(--border);margin-top:24px}
 .hint{color:var(--muted);font-size:14px}
 .num{
@@ -167,14 +167,14 @@ body.dark button,body.dark .btn{background:#e5e5e5;color:#171717;border-color:#e
 button:hover,.btn:hover{background:#f5f5f5;color:#171717;text-decoration:none}
 body.dark button:hover,body.dark .btn:hover{background:#f5f5f5}
 button:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.btn-primary{background:#ffffff;color:#171717;border:2px solid var(--accent)}
+.btn-primary{background:#ffffff;color:#171717;border:1px solid var(--accent)}
 .btn-primary:hover{background:#f5f5f5;color:#171717;border-color:var(--accent-hover)}
 body.dark .btn-primary{background:#e5e5e5;color:#171717;border-color:var(--accent)}
 body.dark .btn-primary:hover{background:#f5f5f5;color:#171717;border-color:var(--accent-hover)}
 .btn-secondary{background:#ffffff;color:#171717}
 body.dark .btn-secondary{background:#e5e5e5;color:#171717}
-.btn-danger{background:#ffffff;color:#991b1b;border-color:#fca5a5}
-.btn-danger:hover{background:#fef2f2;color:#991b1b}
+.btn-danger{background:#ffffff;color:var(--err-text);border-color:var(--err-border)}
+.btn-danger:hover{background:var(--err-bg);color:var(--err-text)}
 body.dark .btn-danger{background:#e5e5e5;color:#991b1b;border-color:#e5e5e5}
 body.dark .btn-danger:hover{background:#f5f5f5}
 .btn-small{padding:8px 16px;font-size:14px;min-height:40px}
@@ -187,10 +187,11 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .error-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
 /* Password eye toggle: 18px icon, positioned inside the field. */
 .pw-wrap{position:relative;display:block}
-.pw-wrap input{box-sizing:border-box;padding-inline-end:2.6em}
+.pw-wrap input{box-sizing:border-box;padding-inline-end:56px}
 .pw-eye-btn{
-  position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);
-  background:none;border:0;cursor:pointer;padding:4px;line-height:0;color:inherit;
+  position:absolute;inset-inline-end:4px;top:50%;transform:translateY(-50%);
+  background:none;border:0;cursor:pointer;min-width:44px;min-height:44px;padding:0;line-height:0;color:inherit;
+  display:flex;align-items:center;justify-content:center;
 }
 .pw-eye-btn:hover{background:none}
 
@@ -211,14 +212,15 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .pos-checks input[type="checkbox"]{width:auto}
 .totals-card{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:16px 20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  gap:12px 20px;margin:12px 0 96px;box-shadow:var(--shadow);
+  padding:20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;margin:12px 0 80px;box-shadow:var(--shadow);
 }
 .totals-item{display:flex;flex-direction:column;gap:2px}
 .totals-label{color:var(--muted);font-size:14px}
 .totals-value{font-size:28px;font-weight:600;line-height:1.2}
 .totals-value.net{color:var(--accent)}
 .totals-promo{grid-column:1/-1}
+.totals-promo:empty{display:none}
 .pos-actions{
   position:sticky;bottom:0;z-index:1;display:flex;gap:12px;flex-wrap:wrap;
   background:var(--surface);border-top:1px solid var(--border);
@@ -231,13 +233,12 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .clock{
   font-family:ui-monospace,Consolas,monospace;font-size:16px;font-weight:600;
   font-variant-numeric:tabular-nums;
-  background:var(--surface);border:1px solid var(--border);border-radius:8px;
-  padding:8px 16px;direction:ltr;white-space:nowrap;
+  padding:8px 0;direction:ltr;white-space:nowrap;
 }
 .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
 .summary-box{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:16px 20px;display:flex;flex-direction:column;box-shadow:var(--shadow);
+  padding:20px;display:flex;flex-direction:column;box-shadow:var(--shadow);
 }
 .summary-label{color:var(--muted);font-size:14px}
 .summary-value{font-size:28px;font-weight:500;line-height:1.2}
@@ -245,7 +246,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .card{
   display:flex;flex-direction:column;gap:4px;align-items:center;
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:20px 12px;text-align:center;text-decoration:none;color:var(--text);
+  padding:20px 16px;text-align:center;text-decoration:none;color:var(--text);
   font-weight:600;box-shadow:var(--shadow);
   transition:border-color 150ms var(--ease),background-color 150ms var(--ease);
 }
@@ -254,19 +255,34 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .card-title{font-size:16px}
 .card-desc{font-size:12px;font-weight:400;color:var(--muted)}
 
+/* ---- Shared unslop classes ---- */
+.form-600{max-width:600px}
+.form-640{max-width:640px}
+.form-700{max-width:700px}
+.filter-row{display:flex;gap:8px;flex-wrap:wrap}
+.zone-row{display:flex;gap:8px;align-items:center}
+.form.inline{display:flex;flex-direction:row;gap:8px;align-items:center;flex-wrap:wrap;max-width:none}
+.form.inline label{flex-direction:row;align-items:center;gap:8px}
+.form.inline input,.form.inline select{width:auto}
+.keycap{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:500;color:var(--muted);border:1px solid var(--border-strong);border-radius:4px;padding:2px 6px;line-height:1.2}
+.strong{font-weight:600}
+.print-sheet{max-width:800px;margin:0 auto}
+.print-sheet h1,.print-sheet .print-center{text-align:center}
+
 /* ---- Tables ---- */
 table{width:100%;border-collapse:collapse;background:var(--surface);margin:12px 0}
 th,td{border:1px solid var(--border);padding:8px 12px;text-align:right;vertical-align:top}
 th{background:var(--surface-muted);font-weight:600}
 td.num,th.num{white-space:nowrap}
 tbody tr:nth-child(even){background:var(--surface-muted)}
-body.dark tbody tr:nth-child(even){background:#1f1f23}
+body.dark tbody tr:nth-child(even){background:var(--zebra-dark)}
 tbody tr:hover{background:var(--surface-muted)}
+tbody tr:nth-child(even):hover{background:var(--surface)}
 tr.low-stock{background:var(--err-bg)}
 .low-stock-text{color:var(--err-text);font-weight:600}
 .state-yes{color:var(--ok-text)}
 .state-no{color:var(--err-text)}
-.state-new{color:var(--accent);font-weight:600}
+.state-new{color:var(--text);font-weight:600}
 .promo-target{border:1px solid var(--border);border-radius:8px;padding:8px;margin:4px 0}
 .table-wrap{overflow-x:auto}
 
