@@ -9,7 +9,7 @@
     <tr>
       <td>{{.SenderName}}</td>
       <td class="num">{{egp .Amount}}</td>
-      <td>{{.Method}}</td>
+      <td>{{payMethodAr .Method}}</td>
       <td class="num">{{.Reference}}</td>
       <td>{{if eq .Status "pending"}}قيد المراجعة{{else if eq .Status "approved"}}معتمد{{else}}مرفوض{{end}}</td>
       <td class="num">{{.CreatedAt}}</td>

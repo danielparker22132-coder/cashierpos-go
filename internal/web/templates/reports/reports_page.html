@@ -29,14 +29,14 @@
 {{if .ByDay}}<h3>حسب اليوم</h3><table><tr><th>اليوم</th><th>عدد الفواتير</th><th>الإجمالي</th></tr>
 {{range .ByDay}}<tr><td>{{.Day}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .Total}}</td></tr>{{end}}</table>{{end}}
 {{if .ByPayment}}<h3>حسب طريقة الدفع</h3><table><tr><th>الطريقة</th><th>العدد</th><th>الإجمالي</th></tr>
-{{range .ByPayment}}<tr><td>{{.Method}}</td><td>{{.Count}}</td><td class="num">{{egp .Total}}</td></tr>{{end}}</table>{{end}}
+{{range .ByPayment}}<tr><td>{{payMethodAr .Method}}</td><td>{{.Count}}</td><td class="num">{{egp .Total}}</td></tr>{{end}}</table>{{end}}
 {{end}}{{end}}
 
 {{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}{{with .Data.Profit}}
 <h2>تحليل الربح ({{.From}} — {{.To}})</h2>
 <p>إجمالي المبيعات: {{egp .TotalSales}} | التكلفة: {{egp .TotalCost}} | الربح: {{egp .TotalProfit}}</p>
 {{if .BySaleType}}<h3>حسب نوع البيع</h3><table><tr><th>النوع</th><th>عدد الفواتير</th><th>المبيعات</th><th>الربح</th></tr>
-{{range .BySaleType}}<tr><td>{{.SaleType}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .TotalSales}}</td><td class="num">{{egp .TotalProfit}}</td></tr>{{end}}</table>{{end}}
+{{range .BySaleType}}<tr><td>{{saleTypeAr .SaleType}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .TotalSales}}</td><td class="num">{{egp .TotalProfit}}</td></tr>{{end}}</table>{{end}}
 {{if .Top10}}<h3>أفضل 10 منتجات ربحاً</h3><table><tr><th>المنتج</th><th>الكمية</th><th>المبيعات</th><th>الربح</th></tr>
 {{range .Top10}}<tr><td>{{.ProductName}}</td><td class="num">{{qty .QtySold}}</td><td class="num">{{egp .TotalSales}}</td><td class="num">{{egp .TotalProfit}}</td></tr>{{end}}</table>{{end}}
 {{if .Bottom10}}<h3>أسوأ 10 منتجات ربحاً</h3><table><tr><th>المنتج</th><th>الكمية</th><th>المبيعات</th><th>الربح</th></tr>
@@ -74,7 +74,7 @@
 {{if eq .Data.Kind "payments"}}{{with .Data.Payment}}
 <h2>تقرير طرق الدفع والدرج ({{.From}} — {{.To}})</h2>
 {{if .ByMethod}}<table><tr><th>طريقة الدفع</th><th>عدد الفواتير</th><th>الإجمالي</th></tr>
-{{range .ByMethod}}<tr><td>{{.Method}}</td><td>{{.Count}}</td><td class="num">{{egp .Total}}</td></tr>{{end}}</table>{{end}}
+{{range .ByMethod}}<tr><td>{{payMethodAr .Method}}</td><td>{{.Count}}</td><td class="num">{{egp .Total}}</td></tr>{{end}}</table>{{end}}
 <p>وارد الدرج: {{egp .CashIn}} | صادر الدرج: {{egp .CashOut}} | المصروفات: {{egp .Expenses}} | المرتجعات: {{egp .Returns}}</p>
 {{end}}{{end}}
 
@@ -84,7 +84,7 @@
 {{if .Invoices}}<h3>الفواتير</h3><table><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>ملغاة</th></tr>
 {{range .Invoices}}<tr><td><a href="/sales/{{.InvoiceID}}">{{.InvoiceNumber}}</a></td><td>{{.InvoiceDate}}</td><td class="num">{{egp .NetAmount}}</td><td class="num">{{egp .PaidAmount}}</td><td class="num">{{egp .Remaining}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</table>{{end}}
 {{if .Payments}}<h3>المدفوعات</h3><table><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>استلمها</th></tr>
-{{range .Payments}}<tr><td>{{.PaymentDate}}</td><td class="num">{{egp .Amount}}</td><td>{{.Method}}</td><td>{{.ReceivedBy}}</td></tr>{{end}}</table>{{end}}
+{{range .Payments}}<tr><td>{{.PaymentDate}}</td><td class="num">{{egp .Amount}}</td><td>{{payMethodAr .Method}}</td><td>{{.ReceivedBy}}</td></tr>{{end}}</table>{{end}}
 {{else}}<p>أدخل معرّف العميل في النموذج أعلاه لعرض تقريره</p>{{end}}{{end}}
 
 {{if eq .Data.Kind "returns"}}{{with .Data.Returns}}

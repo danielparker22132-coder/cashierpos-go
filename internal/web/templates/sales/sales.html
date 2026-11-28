@@ -31,7 +31,7 @@
     </label>
     <label>المنتج
       <select id="product-pick">
-        <option value="">— اختر منتجًا —</option>
+        <option value="">اختر منتجًا</option>
         {{range $p := index .Data "products"}}<option value="{{$p.ID}}" data-price="{{$p.RetailPrice}}" data-name="{{$p.Name}}">{{$p.Name}} — {{egp $p.RetailPrice}} — مخزون: {{qty $p.Quantity}}</option>{{end}}
       </select>
     </label>
@@ -77,11 +77,11 @@
     <tr>
       <td class="num">{{$inv.Number}}</td>
       <td>{{$inv.CustomerName}}</td>
-      <td>{{$inv.SaleType}}</td>
+      <td>{{saleTypeAr $inv.SaleType}}</td>
       <td class="num">{{egp $inv.Net}}</td>
       <td class="num">{{egp $inv.Paid}}</td>
       <td class="num">{{egp $inv.Remaining}}</td>
-      <td>{{$inv.PaymentMethod}}</td>
+      <td>{{payMethodAr $inv.PaymentMethod}}</td>
       <td>{{$inv.UserName}}</td>
       <td>{{if $inv.IsCanceled}}ملغاة{{else}}سارية{{end}}{{if $inv.HasReturns}} — بها مرتجع{{end}}</td>
       <td><a href="/sales/{{$inv.ID}}">عرض</a> | <a href="/sales/{{$inv.ID}}/print">طباعة</a></td>

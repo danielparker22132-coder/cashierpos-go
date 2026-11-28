@@ -44,7 +44,7 @@ set and a shared name would make every page render the same body. */}}
   {{if can .User "manage_users"}}<a href="/users"{{if eq .ActiveNav "users"}} class="active"{{end}}>المستخدمون</a>{{end}}
   {{if can .User "access_settings"}}<a href="/settings"{{if eq .ActiveNav "settings"}} class="active"{{end}}>الإعدادات</a>{{end}}
 </nav>
-<div id="orders-banner" class="alert warn" role="alert"{{if eq .PendingOrders 0}} style="display:none"{{end}}>{{template "icon-bell"}} تنبيه عمليات فوري — <span id="orders-banner-count">{{.PendingOrders}}</span> طلب معلق يحتاج متابعة<span id="orders-banner-evidence-wrap"{{if eq .PendingEvidence 0}} style="display:none"{{end}}>، منها <span id="orders-banner-evidence">{{.PendingEvidence}}</span> بانتظار مراجعة دليل الدفع</span> <a href="/orders">عرض الطلبات</a> <button type="button" class="btn btn-small orders-refresh-now">تحديث الآن</button></div>{{end}}
+<div id="orders-banner" class="alert warn" role="alert"{{if eq .PendingOrders 0}} style="display:none"{{end}}>{{template "icon-bell"}} تنبيه عمليات — <span id="orders-banner-count">{{.PendingOrders}}</span> طلب معلق يحتاج متابعة<span id="orders-banner-evidence-wrap"{{if eq .PendingEvidence 0}} style="display:none"{{end}}>، منها <span id="orders-banner-evidence">{{.PendingEvidence}}</span> بانتظار مراجعة دليل الدفع</span> <a href="/orders">عرض الطلبات</a> <button type="button" class="btn btn-small orders-refresh-now">تحديث الآن</button></div>{{end}}
 <main>
 {{end}}
 

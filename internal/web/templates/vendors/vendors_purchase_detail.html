@@ -27,6 +27,6 @@
 <p>الإجمالي: <strong class="num">{{egp .Data.Purchase.Purchase.Total}}</strong></p>
 <p>المدفوع: <strong class="num">{{egp .Data.Purchase.Purchase.Paid}}</strong> · المتبقي: <strong class="num">{{egp .Data.Purchase.Purchase.Remaining}}</strong></p>
 {{end}}
-<p>طريقة الدفع: {{.Data.Purchase.Purchase.PaymentMethod}} · تاريخ الاستحقاق: <span class="num">{{.Data.Purchase.Purchase.DueDate}}</span></p>
+<p>طريقة الدفع: {{payMethodAr .Data.Purchase.Purchase.PaymentMethod}} · تاريخ الاستحقاق: <span class="num">{{.Data.Purchase.Purchase.DueDate}}</span></p>
 <p>ملاحظات: {{.Data.Purchase.Purchase.Notes}}</p>
 {{template "chrome-bottom" .}}

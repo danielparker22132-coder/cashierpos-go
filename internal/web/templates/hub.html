@@ -216,7 +216,7 @@
   <h2>آخر الفواتير</h2>
   {{if .Data}}
   {{if .Data.LatestInvoices}}
-  {{range .Data.LatestInvoices}}<div class="hub-latest-row">فاتورة {{.Number}} — {{egp .Total}} — {{.Method}}</div>{{end}}
+  {{range .Data.LatestInvoices}}<div class="hub-latest-row">فاتورة {{.Number}} — {{egp .Total}} — {{payMethodAr .Method}}</div>{{end}}
   {{else}}
   <div class="hub-latest-row">لا توجد فواتير اليوم</div>
   {{end}}

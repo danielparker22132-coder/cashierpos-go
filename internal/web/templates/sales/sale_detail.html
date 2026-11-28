@@ -3,8 +3,8 @@
 <h1>فاتورة رقم {{$inv.Summary.Number}}</h1>
 <p>
   العميل: <b>{{$inv.Summary.CustomerName}}</b> |
-  النوع: {{$inv.Summary.SaleType}} |
-  طريقة الدفع: {{$inv.Summary.PaymentMethod}} |
+  النوع: {{saleTypeAr $inv.Summary.SaleType}} |
+  طريقة الدفع: {{payMethodAr $inv.Summary.PaymentMethod}} |
   البائع: {{$inv.Summary.UserName}} |
   التاريخ: {{$inv.Summary.Date}} |
   الحالة: {{if $inv.Summary.IsCanceled}}<b>ملغاة</b>{{else}}سارية{{end}}
@@ -52,7 +52,7 @@
   <thead><tr><th>المبلغ</th><th>الطريقة</th><th>التاريخ</th><th>ملاحظات</th></tr></thead>
   <tbody>
   {{range $pay := $inv.Payments}}
-    <tr><td class="num">{{egp $pay.Amount}}</td><td>{{$pay.Method}}</td><td>{{$pay.Date}}</td><td>{{$pay.Notes}}</td></tr>
+    <tr><td class="num">{{egp $pay.Amount}}</td><td>{{payMethodAr $pay.Method}}</td><td>{{$pay.Date}}</td><td>{{$pay.Notes}}</td></tr>
   {{else}}
     <tr><td colspan="4">لا توجد مدفوعات مسجلة</td></tr>
   {{end}}

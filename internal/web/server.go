@@ -69,6 +69,43 @@ func New(st *store.Store) (*Server, error) {
 		},
 		// roleName renders the Arabic display name of a role.
 		"roleName": func(role string) string { return rbac.RoleDisplayName(role) },
+		// saleTypeAr / payMethodAr render the stored Latin enum values in
+		// Arabic tables and print views (unslop P6). Unknown values fall
+		// through unchanged — nothing is invented.
+		"saleTypeAr": func(v string) string {
+			switch v {
+			case "retail":
+				return "قطاعي"
+			case "wholesale":
+				return "جملة"
+			case "bulk":
+				return "جملة الجملة"
+			}
+			return v
+		},
+		"payMethodAr": func(v string) string {
+			switch v {
+			case "Cash":
+				return "كاش"
+			case "Visa":
+				return "فيزا"
+			case "Vodafone Cash":
+				return "فودافون كاش"
+			}
+			return v
+		},
+		// notifAudience renders a notification audience code in Arabic.
+		"notifAudience": func(v string) string {
+			switch {
+			case v == "all":
+				return "كل المستخدمين"
+			case strings.HasPrefix(v, "user:"):
+				return "مستخدم: " + strings.TrimPrefix(v, "user:")
+			case strings.HasPrefix(v, "product:"):
+				return "منتج: " + strings.TrimPrefix(v, "product:")
+			}
+			return v
+		},
 		// B5 fix 2026-11-25: "templates/**/*.html" matches NOTHING in Go 1.24
 		// fs.Glob for files directly under templates/ (** needs a subdirectory
 		// level) — web.New always failed with "pattern matches no files", so

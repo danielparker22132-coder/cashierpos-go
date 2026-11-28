@@ -43,7 +43,7 @@
     <tr>
       <td class="num">{{.Date}}</td>
       {{if index $.Data "canViewProfit"}}<td class="num">{{egp .Amount}}</td>{{end}}
-      <td>{{.Method}}</td>
+      <td>{{payMethodAr .Method}}</td>
       {{if index $.Data "canViewProfit"}}<td class="num">{{egp .BalanceBefore}}</td>
       <td class="num">{{egp .BalanceAfter}}</td>{{end}}
       <td>{{.Notes}}</td>
