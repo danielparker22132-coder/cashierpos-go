@@ -5,7 +5,8 @@
   <h1>{{.StoreName}}</h1>
   <p class="print-center">فاتورة مبيعات رقم {{$inv.Summary.Number}} — {{$inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}} | طريقة الدفع: {{payMethodAr $inv.Summary.PaymentMethod}}</p>
-  <table>
+  {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}
+<table>
     <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الخصم</th><th>الإجمالي</th></tr></thead>
     <tbody>
     {{range $ln := $inv.Lines}}
@@ -32,7 +33,7 @@
   <ul>{{range $o := $inv.Offers}}<li>{{$o.Name}} — وفّر {{egp $o.Saved}}</li>{{end}}</ul>
   {{end}}
   {{if $inv.Summary.IsCanceled}}<p><span class="strong">هذه الفاتورة ملغاة</span></p>{{end}}
-  <p>≈ سعر وحدة متوسط تقريبي</p>
+  {{if $hasApprox}}<p>≈ سعر وحدة متوسط تقريبي</p>{{end}}
   <p class="no-print"><button onclick="window.print()">طباعة</button> <a href="/sales/{{$inv.Summary.ID}}">عودة</a></p>
 </div>
 {{template "chrome-bottom" .}}

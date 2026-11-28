@@ -13,6 +13,7 @@
 {{if $inv.Summary.IsCanceled}}<p>أُلغيت بواسطة {{$inv.CanceledBy}} في {{$inv.CanceledAt}} — السبب: {{$inv.CancelReason}}</p>{{end}}
 {{if $inv.Notes}}<p>ملاحظات: {{$inv.Notes}}</p>{{end}}
 
+{{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}
 <table>
   <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>خصم الصنف</th><th>خصم العرض</th><th>مجاني</th><th>الإجمالي</th></tr></thead>
   <tbody>
@@ -39,7 +40,7 @@
   المتبقي: <span class="strong">{{egp $inv.Summary.Remaining}}</span>
 </p>
 {{if index .Data "canViewProfit"}}<p>الربح: <span class="strong">{{egp (index .Data "profit")}}</span></p>{{end}}
-<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
+{{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 
 {{if $inv.Offers}}
 <h2>العروض المطبقة</h2>
