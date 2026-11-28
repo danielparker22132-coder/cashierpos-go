@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"cashierpos-go/internal/auth"
 	"cashierpos-go/internal/money"
@@ -130,6 +131,24 @@ func New(st *store.Store) (*Server, error) {
 					tm = tm[:5]
 				}
 				return v[:i] + "T" + tm
+			}
+			return v
+		},
+		// dateTime renders a stored datetime ("2006-01-02 15:04:05",
+		// or a date-only value) date-first as "02/01/2006 15:04",
+		// matching the hub clock convention (round-5 L2). Seconds are
+		// dropped; a value that does not parse passes through
+		// unchanged — the display never invents or drops a date.
+		"dateTime": func(v string) string {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				return ""
+			}
+			if t, err := time.Parse("2006-01-02 15:04:05", v); err == nil {
+				return t.Format("02/01/2006 15:04")
+			}
+			if t, err := time.Parse("2006-01-02", v); err == nil {
+				return t.Format("02/01/2006")
 			}
 			return v
 		},

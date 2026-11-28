@@ -8,7 +8,7 @@
   العميل: <span class="strong">{{$inv.Summary.CustomerName}}</span> |
   النوع: {{saleTypeAr $inv.Summary.SaleType}} |
   البائع: {{$inv.Summary.UserName}} |
-  التاريخ: {{$inv.Summary.Date}} |
+  التاريخ: {{dateTime $inv.Summary.Date}} |
   الحالة: {{if $inv.Summary.IsCanceled}}<span class="strong">ملغاة</span>{{else}}سارية{{end}}
   {{if $inv.Summary.HasReturns}} — بها مرتجع{{end}}
 </p>

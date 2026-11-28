@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -204,5 +205,47 @@ func TestFix15C1_SalePreviewFreeCostHidden(t *testing.T) {
 		} else if _, ok := data["free_cost"]; ok {
 			t.Fatalf("%s: preview leaks free_cost=%v (buy = free_cost / 1 free unit)", tc.name, data["free_cost"])
 		}
+	}
+}
+
+// TestSaleDetail_MetaDateIsDateFirst — round-5 (review-4 L2): the sale
+// detail meta line renders the invoice date date-first as DD/MM/YYYY
+// HH:MM, matching the hub clock convention — not the stored
+// YYYY-MM-DD HH:MM:SS form and not time-first. The print view, the
+// payments table and the API keep the stored form (out of scope):
+// the stored datetime must still appear on the page (payments table).
+func TestSaleDetail_MetaDateIsDateFirst(t *testing.T) {
+	e := readyEnv(t, false)
+	cash := e.cashierClient()
+	pid := e.createProduct(e.managerClient(), "R5-DATE", "منتج تاريخ", "20.00", "100")
+	e.openShift(cash, 10000)
+	invID, _ := e.cashSale(cash, pid, "1", 2000)
+	code, html := e.get(cash, fmt.Sprintf("/sales/%d", invID))
+	if code != http.StatusOK {
+		t.Fatalf("GET /sales/%d: want 200, got %d", invID, code)
+	}
+	i := strings.Index(html, "التاريخ:")
+	if i < 0 {
+		t.Fatal("detail page has no التاريخ: meta segment")
+	}
+	meta := html[i:]
+	if len(meta) > 48 {
+		meta = meta[:48]
+	}
+	if !regexp.MustCompile(`^التاريخ: \d{2}/\d{2}/\d{4} \d{2}:\d{2} \|`).MatchString(meta) {
+		t.Fatalf("detail meta date want DD/MM/YYYY HH:MM, got %q", meta)
+	}
+	// The stored form is still the API value, and still appears on the
+	// page (payments table) — only the meta line is reformatted.
+	code, data := e.getJSON(cash, fmt.Sprintf("/api/sales/%d", invID))
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/sales/%d: want 200, got %d", invID, code)
+	}
+	stored, _ := data["date"].(string)
+	if stored == "" {
+		t.Fatalf("API sale has no date: %v", data)
+	}
+	if !strings.Contains(html, stored) {
+		t.Fatalf("detail page must still show the stored datetime %q (payments table)", stored)
 	}
 }

@@ -493,30 +493,34 @@ func TestParityHub_AllRolesRender(t *testing.T) {
 	}
 }
 
-// Round-4 (review-3 I3 + G-N3): the hub hint must never restate, verbatim,
-// a sentence the alerts band already states — in any shift state — and
-// the saved-workday line must be gated on open_shift like the band.
-// The hint keeps its product-specific content: the drawer balance when
-// a shift is open.
+// Round-4 (review-3 I3 + G-N3) + round-5 (review-4 L1): the hub hint must
+// never restate, verbatim, a sentence the alerts band already states —
+// in any shift state — and the saved-workday line must be gated on
+// open_shift like the band. Round-5: in the open state there is NO hint
+// at all — the band says `شيفت مفتوح #N` and the drawer stat card carries
+// the balance, so a hint restating the balance duplicated the card.
 func TestParityHub_HintNeverDuplicatesBand(t *testing.T) {
 	e := readyEnv(t, false)
 	cash := e.cashierClient()
 
-	// The served hub carries exactly one <p class="hint"> (the header
-	// hint); the band's sentences live in .hub-alerts-strip spans and
-	// the open ok-alert div.
-	hint := func(body string) string {
+	// The served hub carries at most one <p class="hint"> (the header
+	// hint) — none at all in the open state (round-5 L1); the band's
+	// sentences live in .hub-alerts-strip spans and the open ok-alert div.
+	// hint returns the header hint text and whether the page renders one
+	// at all. Round-5: the open state renders NO hint element, so the
+	// helper reports absence instead of failing.
+	hint := func(body string) (string, bool) {
 		t.Helper()
 		i := strings.Index(body, `<p class="hint">`)
 		if i < 0 {
-			t.Fatal("hub has no hint paragraph")
+			return "", false
 		}
 		rest := body[i+len(`<p class="hint">`):]
 		j := strings.Index(rest, "</p>")
 		if j < 0 {
 			t.Fatal("hint paragraph never closes")
 		}
-		return rest[:j]
+		return rest[:j], true
 	}
 	// Band sentences (hub.html): no hint may contain any of these
 	// verbatim in any state.
@@ -527,9 +531,9 @@ func TestParityHub_HintNeverDuplicatesBand(t *testing.T) {
 	}
 
 	// No shift (cashier): hint names the state in its own words.
-	h := hint(hubBody(t, e, cash))
-	if h == "" {
-		t.Error("no-shift hint is empty")
+	h, ok := hint(hubBody(t, e, cash))
+	if !ok || h == "" {
+		t.Error("no-shift hint is missing or empty")
 	}
 	for _, s := range bandSentences {
 		if strings.Contains(h, s) {
@@ -537,29 +541,36 @@ func TestParityHub_HintNeverDuplicatesBand(t *testing.T) {
 		}
 	}
 
-	// Open shift: hint keeps the drawer balance, nothing else.
+	// Open shift (round-5 L1): NO hint element at all — the band says
+	// `شيفت مفتوح #N` and the drawer stat card below carries the
+	// balance, so a hint restating it duplicated the card. The card
+	// itself must still show the balance (nothing is lost).
 	e.openShift(cash, 50000)
-	h = hint(hubBody(t, e, cash))
-	if !strings.Contains(h, "رصيد الدرج") {
-		t.Errorf("open-shift hint %q must keep the drawer balance", h)
+	openBody := hubBody(t, e, cash)
+	if h, ok := hint(openBody); ok {
+		t.Errorf("open-shift hub must render no hint, got %q", h)
 	}
-	for _, s := range bandSentences {
-		if strings.Contains(h, s) {
-			t.Errorf("open-shift hint %q repeats band sentence %q", h, s)
-		}
+	if !strings.Contains(openBody, `<span class="summary-label">رصيد الدرج</span><span class="summary-value num">`+money.FormatEGP(50000)+`</span>`) {
+		t.Error("open-shift hub lost the drawer-balance stat card")
 	}
 
 	// Saved workday (closed_today): hint in its own words, gated on
 	// open_shift — and the warehouse never sees the saved-workday line.
 	code, resp := e.postJSON(cash, "/api/shifts/close", map[string]any{})
 	expectOK(t, "close shift", code, resp)
-	h = hint(hubBody(t, e, cash))
+	h, ok = hint(hubBody(t, e, cash))
+	if !ok {
+		t.Error("closed_today hub must still render a hint")
+	}
 	for _, s := range bandSentences {
 		if strings.Contains(h, s) {
 			t.Errorf("closed_today hint %q repeats band sentence %q", h, s)
 		}
 	}
-	wh := hint(hubBody(t, e, e.warehouseClient()))
+	wh, ok := hint(hubBody(t, e, e.warehouseClient()))
+	if !ok {
+		t.Fatal("warehouse hub must still render a hint")
+	}
 	if strings.Contains(wh, "يوم العمل مغلق") || strings.Contains(wh, "يوجد يوم عمل محفوظ") {
 		t.Errorf("warehouse hint %q must not show the saved-workday line", wh)
 	}
