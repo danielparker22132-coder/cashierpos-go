@@ -1,8 +1,8 @@
 {{template "chrome-top" .}}
 
 <h1>مراقب الشيفتات</h1>
-<form method="get" class="form" style="max-width:700px">
-<div style="display:flex;gap:8px;flex-wrap:wrap">
+<form method="get" class="form form-700">
+<div class="filter-row">
 <label>من <input type="date" name="from" value="{{.Data.From}}"></label>
 <label>إلى <input type="date" name="to" value="{{.Data.To}}"></label>
 <button type="submit">عرض</button>

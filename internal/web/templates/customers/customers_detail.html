@@ -1,7 +1,7 @@
 {{template "chrome-top" .}}
 <h1>العميل: {{.Data.Customer.Name}}</h1>
 <p>الهاتف: <span class="num">{{.Data.Customer.Phone}}</span> · العنوان: {{.Data.Customer.Address}}</p>
-<p>الرصيد الحي (متبقي الفواتير): <strong class="num">{{egp .Data.Customer.Balance}}</strong> · حد الائتمان: <span class="num">{{egp .Data.Customer.CreditLimit}}</span></p>
+<p>الرصيد الحي (متبقي الفواتير): <span class="num">{{egp .Data.Customer.Balance}}</span> · حد الائتمان: <span class="num">{{egp .Data.Customer.CreditLimit}}</span></p>
 <p>
   <a class="btn" href="/customers/{{.Data.Customer.ID}}/edit">تعديل</a>
   <a class="btn" href="/customers/{{.Data.Customer.ID}}/statement">كشف حساب</a>

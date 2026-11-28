@@ -2,7 +2,7 @@
 <h1>الشيفت والدرج</h1>
 
 {{if .Data.Status}}
-<p>الحالة: <strong>{{.Data.Status.StatusText}}</strong> — التاريخ: {{.Data.Status.Date}}</p>
+<p>الحالة: <span class="strong">{{.Data.Status.StatusText}}</span> — التاريخ: {{.Data.Status.Date}}</p>
 {{end}}
 
 {{if .Data.OpenShift}}
@@ -24,7 +24,7 @@
       <tr><td>إجمالي المبيعات</td><td class="num">{{egp .Data.Summary.TotalSales}}</td></tr>
       <tr><td>عدد الفواتير</td><td class="num">{{.Data.Summary.InvoiceCount}}</td></tr>
       <tr><td>عدد الجلسات</td><td class="num">{{.Data.Summary.SessionCount}}</td></tr>
-      <tr><td><strong>الرصيد المتوقع في الدرج</strong></td><td class="num"><strong>{{egp .Data.Summary.ExpectedBalance}}</strong></td></tr>
+      <tr><td><span class="strong">الرصيد المتوقع في الدرج</span></td><td class="num"><span class="strong">{{egp .Data.Summary.ExpectedBalance}}</span></td></tr>
     </tbody>
   </table>
   {{end}}

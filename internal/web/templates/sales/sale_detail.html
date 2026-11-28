@@ -2,12 +2,12 @@
 {{$inv := index .Data "invoice"}}
 <h1>فاتورة رقم {{$inv.Summary.Number}}</h1>
 <p>
-  العميل: <b>{{$inv.Summary.CustomerName}}</b> |
+  العميل: <span class="strong">{{$inv.Summary.CustomerName}}</span> |
   النوع: {{saleTypeAr $inv.Summary.SaleType}} |
   طريقة الدفع: {{payMethodAr $inv.Summary.PaymentMethod}} |
   البائع: {{$inv.Summary.UserName}} |
   التاريخ: {{$inv.Summary.Date}} |
-  الحالة: {{if $inv.Summary.IsCanceled}}<b>ملغاة</b>{{else}}سارية{{end}}
+  الحالة: {{if $inv.Summary.IsCanceled}}<span class="strong">ملغاة</span>{{else}}سارية{{end}}
   {{if $inv.Summary.HasReturns}} — بها مرتجع{{end}}
 </p>
 {{if $inv.Summary.IsCanceled}}<p>أُلغيت بواسطة {{$inv.CanceledBy}} في {{$inv.CanceledAt}} — السبب: {{$inv.CancelReason}}</p>{{end}}
@@ -31,14 +31,14 @@
 </table>
 
 <p>
-  الإجمالي: <b>{{egp $inv.Summary.Total}}</b> |
-  خصم يدوي: <b>{{egp $inv.Summary.Discount}}</b> |
-  خصم العروض: <b>{{egp $inv.Summary.PromoDiscount}}</b> |
-  الصافي: <b>{{egp $inv.Summary.Net}}</b> |
-  المدفوع: <b>{{egp $inv.Summary.Paid}}</b> |
-  المتبقي: <b>{{egp $inv.Summary.Remaining}}</b>
+  الإجمالي: <span class="strong">{{egp $inv.Summary.Total}}</span> |
+  خصم يدوي: <span class="strong">{{egp $inv.Summary.Discount}}</span> |
+  خصم العروض: <span class="strong">{{egp $inv.Summary.PromoDiscount}}</span> |
+  الصافي: <span class="strong">{{egp $inv.Summary.Net}}</span> |
+  المدفوع: <span class="strong">{{egp $inv.Summary.Paid}}</span> |
+  المتبقي: <span class="strong">{{egp $inv.Summary.Remaining}}</span>
 </p>
-{{if index .Data "canViewProfit"}}<p>الربح: <b>{{egp (index .Data "profit")}}</b></p>{{end}}
+{{if index .Data "canViewProfit"}}<p>الربح: <span class="strong">{{egp (index .Data "profit")}}</span></p>{{end}}
 
 {{if $inv.Offers}}
 <h2>العروض المطبقة</h2>

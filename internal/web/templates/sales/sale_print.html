@@ -23,7 +23,7 @@
     الإجمالي: {{egp $inv.Summary.Total}}<br>
     خصم يدوي: {{egp $inv.Summary.Discount}}<br>
     خصم العروض: {{egp $inv.Summary.PromoDiscount}}<br>
-    <b>الصافي: {{egp $inv.Summary.Net}}</b><br>
+    <span class="strong">الصافي: {{egp $inv.Summary.Net}}</span><br>
     المدفوع: {{egp $inv.Summary.Paid}}<br>
     المتبقي: {{egp $inv.Summary.Remaining}}
   </p>
@@ -31,7 +31,7 @@
   <p>العروض المطبقة:</p>
   <ul>{{range $o := $inv.Offers}}<li>{{$o.Name}} — وفّر {{egp $o.Saved}}</li>{{end}}</ul>
   {{end}}
-  {{if $inv.Summary.IsCanceled}}<p><b>هذه الفاتورة ملغاة</b></p>{{end}}
+  {{if $inv.Summary.IsCanceled}}<p><span class="strong">هذه الفاتورة ملغاة</span></p>{{end}}
   <p class="no-print"><button onclick="window.print()">طباعة</button> <a href="/sales/{{$inv.Summary.ID}}">عودة</a></p>
 </div>
 {{template "chrome-bottom" .}}

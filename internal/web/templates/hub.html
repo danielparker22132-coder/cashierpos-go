@@ -32,7 +32,7 @@
    concept, and roles that cannot open a shift get no prompt (PyQt guard). */}}
 {{if .Data}}
 {{if eq .Data.ShiftState "open"}}
-<div class="alert ok">{{template "icon-check"}} شيفت مفتوح <strong>#{{.Data.ShiftID}}</strong> — <a href="/shifts">فتح شاشة الشيفت</a></div>
+<div class="alert ok">{{template "icon-check"}} شيفت مفتوح <span class="strong">#{{.Data.ShiftID}}</span> — <a href="/shifts">فتح شاشة الشيفت</a></div>
 {{else if can .User "open_shift"}}
 <div class="alert warn" role="alert" id="hub-shift-prompt">{{template "icon-alert"}} {{if eq .Data.ShiftState "closed_today"}}يوجد يوم عمل محفوظ لهذا اليوم. يمكنك استكماله من شاشة الشيفت.{{else}}لا يوجد شيفت مفتوح — افتح شيفت قبل البيع أو التحصيل.{{end}} <a class="btn btn-small" href="/shifts">فتح شاشة الشيفت</a><button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-shift-prompt">إغلاق</button></div>
 {{end}}

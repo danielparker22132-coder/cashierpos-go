@@ -6,8 +6,8 @@
   الفئة: {{$p.Category}} | المورد: {{$p.Supplier}} | الوحدة: {{$p.Unit}}<br>
   سعر الشراء: {{if index .Data "canViewProfit"}}{{egp $p.BuyPrice}}{{else}}—{{end}} | القطاعي: {{egp $p.RetailPrice}} |
   الجملة: {{egp $p.WholesalePrice}} | جملة الجملة: {{egp $p.BulkPrice}}<br>
-  الكمية: <b>{{qty $p.Quantity}}</b> | الحد الأدنى: {{qty $p.MinQuantity}}
-  {{if index .Data "lowStock"}} <b class="low-stock-text">— مخزون منخفض</b>{{end}}<br>
+  الكمية: <span class="strong">{{qty $p.Quantity}}</span> | الحد الأدنى: {{qty $p.MinQuantity}}
+  {{if index .Data "lowStock"}} <span class="low-stock-text">— مخزون منخفض</span>{{end}}<br>
   الصلاحية: {{$p.ExpiryDate}} (تنبيه قبل {{$p.ExpiryAlertDays}} يومًا) |
   التشغيلة: {{$p.BatchNumber}}<br>
   {{if $p.IsWeighted}}كود الميزان PLU: <span class="num">{{$p.ScalePLU}}</span> | سعر الكيلو: {{egp $p.PricePerKg}} | نوع الباركود: {{$p.ScaleBarcodeType}} | الميزان: {{if $p.ScaleEnabled}}مفعّل{{else}}معطّل{{end}}{{end}}

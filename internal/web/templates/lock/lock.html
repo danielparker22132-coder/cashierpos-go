@@ -17,12 +17,12 @@
 
 <h1>الشاشة مقفلة</h1>
 <p>تم قفل الشاشة بسبب الخمول. الجلسة والشيفت والسلة كما هي — أدخل كلمة السر لفتح القفل والعودة لما كنت فيه</p>
-<p>المستخدم: <strong>{{.Data.Username}}</strong></p>
+<p>المستخدم: <span class="strong">{{.Data.Username}}</span></p>
 <form method="post" action="/lock" class="form">
   <input type="hidden" name="next" value="{{.Data.Next}}">
   <label>كلمة السر
     <span class="pw-wrap">
-      <input type="password" name="password" required autofocus autocomplete="current-password" style="box-sizing:border-box;padding-inline-end:2.6em">
+      <input type="password" name="password" required autofocus autocomplete="current-password">
       <button type="button" data-pw-eye title="إظهار كلمة المرور" aria-label="إظهار كلمة المرور" aria-pressed="false" class="pw-eye-btn">
         {{template "icon-eye-open"}}
         {{template "icon-eye-off"}}

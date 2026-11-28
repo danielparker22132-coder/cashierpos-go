@@ -20,15 +20,15 @@
 
 <h2>مناطق التوصيل</h2>
 <p class="hint">منطقة «ناجي حمادي» برسوم 0 ومفعّلة دائماً — لا تُعاد إلى 20 أبداً. الرسوم بالجنيه (مثال 15 أو 15.50)</p>
-<form method="post" action="/settings/zones" class="form" style="max-width:700px">
+<form method="post" action="/settings/zones" class="form form-700">
 {{range $i, $z := .Data.Zones}}
-<div style="display:flex;gap:8px;align-items:center">
+<div class="zone-row">
 <input name="zone_name" value="{{$z.Name}}" placeholder="اسم المنطقة" required>
 <input name="zone_fee" value="{{egp $z.Fee}}" placeholder="الرسوم" dir="ltr">
 <label><input type="checkbox" name="zone_active" value="{{$i}}"{{if $z.Active}} checked{{end}}> مفعّلة</label>
 </div>
 {{end}}
-<div style="display:flex;gap:8px;align-items:center">
+<div class="zone-row">
 <input name="zone_name" value="" placeholder="منطقة جديدة">
 <input name="zone_fee" value="0.00 ج.م" placeholder="الرسوم" dir="ltr">
 <label><input type="checkbox" name="zone_active" value="{{len .Data.Zones}}"> مفعّلة</label>

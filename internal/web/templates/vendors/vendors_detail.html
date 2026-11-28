@@ -9,7 +9,7 @@
    visible to every role: it is an admin-set limit, not a purchase
    total. Only the per-purchase money columns in the purchases table
    are gated on canViewProfit. */}}
-<p>{{if index .Data "canViewVendorMoney"}}الرصيد الحالي: <strong class="num">{{egp .Data.Ledger.Vendor.CurrentBalance}}</strong> · {{end}}حد الائتمان: <span class="num">{{egp .Data.Ledger.Vendor.CreditLimit}}</span></p>
+<p>{{if index .Data "canViewVendorMoney"}}الرصيد الحالي: <span class="num">{{egp .Data.Ledger.Vendor.CurrentBalance}}</span> · {{end}}حد الائتمان: <span class="num">{{egp .Data.Ledger.Vendor.CreditLimit}}</span></p>
 <p>
   <a class="btn" href="/vendors/{{.Data.Ledger.Vendor.ID}}/edit">تعديل</a>
   <a class="btn" href="/vendors/{{.Data.Ledger.Vendor.ID}}/ledger">دفتر الأستاذ</a>

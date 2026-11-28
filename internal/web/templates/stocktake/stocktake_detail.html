@@ -2,7 +2,7 @@
 {{$st := index .Data "session"}}
 <h1>جلسة جرد رقم {{$st.ID}}</h1>
 <p>
-  الحالة: <b>{{$st.Status}}</b>{{if $st.ApprovedAt}} — معتمدة في {{$st.ApprovedAt}} بواسطة {{$st.ApprovedBy}} (السبب: {{$st.ApproveReason}}){{end}}<br>
+  الحالة: <span class="strong">{{$st.Status}}</span>{{if $st.ApprovedAt}} — معتمدة في {{$st.ApprovedAt}} بواسطة {{$st.ApprovedBy}} (السبب: {{$st.ApproveReason}}){{end}}<br>
   أنشأها {{$st.CreatedBy}} في {{$st.CreatedAt}} |
   أُغلقت: {{$st.ClosedAt}} بواسطة {{$st.ClosedBy}} |
   ملاحظات: {{$st.Notes}}

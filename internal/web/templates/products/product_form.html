@@ -3,7 +3,7 @@
 {{$isNew := index .Data "isNew"}}
 <h1>{{if $isNew}}منتج جديد{{else}}تعديل منتج: {{$p.Name}}{{end}}</h1>
 <p class="hint">قاعدة الأسعار: كل الأسعار أكبر من صفر، والترتيب: سعر الشراء ≤ جملة الجملة ≤ الجملة ≤ القطاعي. المنتج الوزني يتطلب PLU رقميًا فريدًا وسعر كيلو أكبر من صفر</p>
-<form method="post" class="form" style="max-width:640px">
+<form method="post" class="form form-640">
   <label>اسم المنتج * <input name="name" required value="{{if $p}}{{$p.Name}}{{end}}"></label>
   <label>الباركود <input name="barcode" value="{{if $p}}{{$p.Barcode}}{{end}}" placeholder="فارغ = بلا باركود"></label>
   <label>الفئة <input name="category" value="{{if $p}}{{$p.Category}}{{end}}"></label>

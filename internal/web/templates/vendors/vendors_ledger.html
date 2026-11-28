@@ -5,7 +5,7 @@
    single-purchase vendor it IS the invoice total. Warehouse holds
    neither permission and sees no balance. Only the per-purchase money
    columns in the purchases table are gated on canViewProfit. */}}
-{{if index .Data "canViewVendorMoney"}}<p>الرصيد الحالي: <strong class="num">{{egp .Data.Ledger.Vendor.CurrentBalance}}</strong></p>{{end}}
+{{if index .Data "canViewVendorMoney"}}<p>الرصيد الحالي: <span class="num">{{egp .Data.Ledger.Vendor.CurrentBalance}}</span></p>{{end}}
 <p><button onclick="window.print()">{{template "icon-printer"}} طباعة</button> <a href="/vendors/{{.Data.Ledger.Vendor.ID}}">عودة للمورد</a></p>
 <h2>المشتريات</h2>
 {{/* FIX-15 R15-M1: gate ALL rows' money columns (الإجمالي / المدفوع /

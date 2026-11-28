@@ -1,8 +1,8 @@
 {{template "chrome-top" .}}
 
 <h1>تقارير التدقيق الذكية</h1>
-<form method="get" class="form" style="max-width:700px">
-<div style="display:flex;gap:8px;flex-wrap:wrap">
+<form method="get" class="form form-700">
+<div class="filter-row">
 <label>التقرير <select name="kind">
 <option value="cancels"{{if eq .Data.Kind "cancels"}} selected{{end}}>إلغاءات</option>
 <option value="returns"{{if eq .Data.Kind "returns"}} selected{{end}}>مرتجعات</option>
