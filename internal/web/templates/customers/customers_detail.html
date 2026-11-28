@@ -6,7 +6,7 @@
   <a class="btn" href="/customers/{{.Data.Customer.ID}}/edit">تعديل</a>
   <a class="btn" href="/customers/{{.Data.Customer.ID}}/statement">كشف حساب</a>
   {{if ne .Data.Customer.ID 1}}
-  <form method="post" action="/customers/{{.Data.Customer.ID}}/delete" style="display:inline" onsubmit="return confirm('هل تريد حذف هذا العميل؟ لا يمكن حذف عميل لديه فواتير')">
+  <form method="post" action="/customers/{{.Data.Customer.ID}}/delete" style="display:inline" data-confirm="هل تريد حذف هذا العميل؟ لا يمكن حذف عميل لديه فواتير">
     <button type="submit">حذف</button>
   </form>
   {{else}}

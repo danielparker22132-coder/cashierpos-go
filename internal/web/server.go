@@ -40,6 +40,14 @@ type ctxKey int
 
 const userKey ctxKey = 1
 
+// bellContext is the dot of the shared "bells" partial: the page plus
+// which rendering the caller wants ("link" for the topbar / hub bells
+// row, "nav" for the nav's التنبيهات link).
+type bellContext struct {
+	Page    Page
+	Variant string
+}
+
 // New builds a Server and registers all routes.
 func New(st *store.Store) (*Server, error) {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
@@ -91,8 +99,35 @@ func New(st *store.Store) (*Server, error) {
 				return "فيزا"
 			case "Vodafone Cash":
 				return "فودافون كاش"
+			// Transfer methods are already stored in Arabic
+			// (transfers_form.html options); they map to themselves
+			// so every payMethodAr call site is handled, not just
+			// the three Latin sale methods above.
+			case "فودافون كاش", "إنستاباي", "فيزا", "بطاقة", "تحويل بنكي":
+				return v
 			}
 			return v
+		},
+		// datePart renders the date part of a stored datetime
+		// ("2006-01-02 15:04:05" -> "2006-01-02") for type="date"
+		// inputs, which only accept YYYY-MM-DD. Promo windows are
+		// stored with a time part (normalizeStart/End append it),
+		// so rendering the raw value into a date input would show
+		// blank; the handler re-normalises the submitted date.
+		"datePart": func(v string) string {
+			if i := strings.Index(v, " "); i >= 0 {
+				return v[:i]
+			}
+			return v
+		},
+		// bellCtx bundles the page with the bells variant for the
+		// shared "bells" partial: a {{template}} call passes a single
+		// dot, so the variant ("link" | "nav") rides along with the
+		// page. ($ is NOT the root inside a nested template call —
+		// it resets to the argument — so the page must be passed
+		// explicitly.)
+		"bellCtx": func(p Page, variant string) bellContext {
+			return bellContext{Page: p, Variant: variant}
 		},
 		// notifAudience renders a notification audience code in Arabic.
 		"notifAudience": func(v string) string {

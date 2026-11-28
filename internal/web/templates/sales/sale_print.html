@@ -3,6 +3,9 @@
 <style>@media print { header, nav, footer, .no-print { display: none !important; } }</style>
 <div class="print-sheet">
   <h1>{{.StoreName}}</h1>
+  {{/* Receipt line — the signature one-liner (number — net total —
+     method), the same strip the hub latest-invoices carry. */}}
+  <p class="print-center">فاتورة {{$inv.Summary.Number}} — {{egp $inv.Summary.Net}} — {{payMethodAr $inv.Summary.PaymentMethod}}</p>
   <p class="print-center">فاتورة مبيعات رقم {{$inv.Summary.Number}} — {{$inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}} | طريقة الدفع: {{payMethodAr $inv.Summary.PaymentMethod}}</p>
   {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}

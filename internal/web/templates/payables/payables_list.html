@@ -26,7 +26,7 @@
         </form>
         {{end}}
         {{if and (can $.User "manage_payables") (ne .Status "paid") (ne .Status "cancelled")}}
-        <form method="post" action="/payables/{{.ID}}/cancel" class="form inline" onsubmit="return confirm('هل تريد إلغاء هذا المستحق؟ لن يتحرك أي مبلغ')">
+        <form method="post" action="/payables/{{.ID}}/cancel" class="form inline" data-confirm="هل تريد إلغاء هذا المستحق؟ لن يتحرك أي مبلغ">
           <input name="reason" size="12" placeholder="سبب الإلغاء" required>
           <button type="submit">إلغاء</button>
         </form>

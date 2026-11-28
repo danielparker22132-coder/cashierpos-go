@@ -90,8 +90,10 @@
 {{if eq .Data.Kind "returns"}}{{with .Data.Returns}}
 <h2>تحليل المرتجعات ({{.From}} — {{.To}})</h2>
 <p>عدد المرتجعات: {{.Count}} | إجمالي المرتجع: {{egp .TotalValue}} | الربح المفقود: {{egp .LostProfit}}</p>
+{{$hasApprox := false}}{{range .ByProduct}}{{if avgApprox .TotalValue .Qty}}{{$hasApprox = true}}{{end}}{{end}}
 {{if .ByProduct}}<h3>حسب المنتج</h3><table><tr><th>المنتج</th><th>العدد</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr>
 {{range .ByProduct}}<tr><td>{{.ProductName}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{if avgApprox .TotalValue .Qty}}≈{{end}}{{egp (avgUnit .TotalValue .Qty)}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>{{end}}</table>{{end}}
+{{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 {{if .ByUser}}<h3>حسب المستخدم</h3><table><tr><th>المستخدم</th><th>العدد</th><th>القيمة</th><th>الربح المفقود</th></tr>
 {{range .ByUser}}<tr><td>{{.UserName}}</td><td>{{.Count}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>{{end}}</table>{{end}}
 {{end}}{{end}}

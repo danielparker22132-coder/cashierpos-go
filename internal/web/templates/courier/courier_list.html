@@ -33,7 +33,7 @@
           <a href="/courier-debts/{{.ID}}/edit">تعديل</a>
           {{end}}
           {{if ne .Status "paid"}}
-          <form method="post" action="/courier-debts/{{.ID}}/delete" style="display:inline" onsubmit="return confirm('هل تريد حذف دين هذا المندوب؟')">
+          <form method="post" action="/courier-debts/{{.ID}}/delete" style="display:inline" data-confirm="هل تريد حذف دين هذا المندوب؟">
             <button type="submit">حذف</button>
           </form>
           {{end}}

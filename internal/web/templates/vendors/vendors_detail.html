@@ -13,7 +13,7 @@
 <p>
   <a class="btn" href="/vendors/{{.Data.Ledger.Vendor.ID}}/edit">تعديل</a>
   <a class="btn" href="/vendors/{{.Data.Ledger.Vendor.ID}}/ledger">دفتر الأستاذ</a>
-  <form method="post" action="/vendors/{{.Data.Ledger.Vendor.ID}}/delete" style="display:inline" onsubmit="return confirm('هل تريد حذف هذا المورد؟ لا يمكن حذف مورد لديه فواتير شراء')">
+  <form method="post" action="/vendors/{{.Data.Ledger.Vendor.ID}}/delete" style="display:inline" data-confirm="هل تريد حذف هذا المورد؟ لا يمكن حذف مورد لديه فواتير شراء">
     <button type="submit">حذف</button>
   </form>
 </p>

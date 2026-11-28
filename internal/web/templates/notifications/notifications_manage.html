@@ -1,7 +1,7 @@
 {{template "chrome-top" .}}
 
 <h1>إدارة التنبيهات</h1>
-<p><a class="btn btn-primary" href="/notifications/new">+ إنشاء تنبيه</a> | <a href="/notifications">صندوق الوارد</a></p>
+<p><a class="btn btn-primary" href="/notifications/new">{{template "icon-plus"}} إنشاء تنبيه</a> | <a href="/notifications">صندوق الوارد</a></p>
 {{if .Data}}
 <table><thead><tr><th>النوع</th><th>العنوان</th><th>الاستهداف</th><th>الإرسال</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
 {{range .Data}}<tr>

@@ -8,6 +8,7 @@
 </form>
 {{if .Data.Report}}
 <p>عدد المرتجعات: <span class="strong">{{.Data.Report.Count}}</span> — القيمة الإجمالية: <span class="strong">{{egp .Data.Report.TotalValue}}</span> — الربح المفقود: <span class="strong">{{egp .Data.Report.LostProfit}}</span></p>
+{{$hasApprox := false}}{{range .Data.Report.ByProduct}}{{if avgApprox .TotalValue .Qty}}{{$hasApprox = true}}{{end}}{{end}}
 <h2>حسب المنتج</h2>
 <table>
   <thead><tr><th>المنتج</th><th>عدد المرتجعات</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr></thead>
@@ -19,6 +20,7 @@
   {{end}}
   </tbody>
 </table>
+{{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 <h2>حسب المستخدم</h2>
 <table>
   <thead><tr><th>المستخدم</th><th>عدد المرتجعات</th><th>القيمة</th><th>الربح المفقود</th></tr></thead>

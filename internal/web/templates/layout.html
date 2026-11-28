@@ -3,6 +3,14 @@ top-level template (named after the file) and wraps its content with
 chrome-top / chrome-bottom — page bodies must NOT share one {{define
 "content"}} name, because all files are parsed into a single template
 set and a shared name would make every page render the same body. */}}
+{{/* "bells" — the ONE shared bells rendering (I3): the same markup in
+   the topbar, the nav and the hub bells row. The dot is a bellContext
+   (see server.go): "link" renders the two bell links (each only with
+   a nonzero count); "nav" renders the notifications bell as the nav's
+   التنبيهات link (always present, count hidden at 0, active state
+   kept). The audit bell uses the shield so the two bells are distinct;
+   it is Admin/Manager-only (view_audit). */}}
+{{define "bells"}}{{if eq .Variant "nav"}}<a href="/notifications"{{if eq .Page.ActiveNav "notifications"}} class="active"{{end}}>{{template "icon-bell"}} التنبيهات{{if gt .Page.UnreadNotif 0}} <span class="count num">{{.Page.UnreadNotif}}</span>{{end}}</a>{{else}}{{if can .Page.User "view_audit"}}{{if gt .Page.UnreadAudit 0}}<a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-shield"}} تنبيهات التدقيق <span class="count num">{{.Page.UnreadAudit}}</span></a>{{end}}{{end}}{{if gt .Page.UnreadNotif 0}}<a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.Page.UnreadNotif}}</span></a>{{end}}{{end}}{{end}}
 {{define "chrome-top"}}<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -17,8 +25,7 @@ set and a shared name would make every page render the same body. */}}
   {{if .User}}<div class="userbox">
     <span class="username">{{template "icon-user"}} {{.User.FullName}} ({{.User.UserName}})</span>
     <span class="role">الدور: {{roleName .User.Role}}</span>
-    {{if can .User "view_audit"}}{{if gt .UnreadAudit 0}}<a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-bell"}} تنبيهات التدقيق <span class="count num">{{.UnreadAudit}}</span></a>{{end}}{{end}}
-    {{if gt .UnreadNotif 0}}<a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.UnreadNotif}}</span></a>{{end}}
+    {{template "bells" (bellCtx . "link")}}
     <a class="toplink" href="/change-password">تغيير كلمة السر</a>
     <a class="toplink" href="/logout">خروج</a>
   </div>{{end}}
@@ -39,7 +46,7 @@ set and a shared name would make every page render the same body. */}}
   {{if can .User "stocktake_count"}}<a href="/stocktake"{{if eq .ActiveNav "stocktake"}} class="active"{{end}}>الجرد</a>{{end}}
   {{if can .User "view_reports"}}<a href="/reports"{{if eq .ActiveNav "reports"}} class="active"{{end}}>التقارير</a>{{end}}
   {{if can .User "view_audit"}}<a href="/audit"{{if eq .ActiveNav "audit"}} class="active"{{end}}>التدقيق</a>{{end}}
-  <a href="/notifications"{{if eq .ActiveNav "notifications"}} class="active"{{end}}>التنبيهات{{if gt .UnreadNotif 0}} <span class="count num">{{.UnreadNotif}}</span>{{end}}</a>
+  {{template "bells" (bellCtx . "nav")}}
   <a href="/orders"{{if eq .ActiveNav "orders"}} class="active"{{end}}>طلبات المتجر <span class="count num"{{if eq .PendingOrders 0}} hidden{{end}} id="orders-badge">{{.PendingOrders}}</span> <span class="count num evidence-badge"{{if eq .PendingEvidence 0}} hidden{{end}} id="orders-evidence-badge">{{.PendingEvidence}}</span></a>
   {{if can .User "manage_users"}}<a href="/users"{{if eq .ActiveNav "users"}} class="active"{{end}}>المستخدمون</a>{{end}}
   {{if can .User "access_settings"}}<a href="/settings"{{if eq .ActiveNav "settings"}} class="active"{{end}}>الإعدادات</a>{{end}}
@@ -51,6 +58,70 @@ set and a shared name would make every page render the same body. */}}
 {{define "chrome-bottom"}}
 </main>
 <footer>CashierPOS Go — يعمل محليًا على SQLite</footer>
+{{/* Shared styled confirm (D3): the one confirm dialog for the whole
+   app — a <dialog>, opened by the delegated data-confirm handler
+   below. Destructive actions stay POST forms (the fix28 precedent);
+   the dialog asks once, then the form resubmits. Native confirm()
+   and alert() are gone everywhere. */}}
+<dialog id="confirm-dialog" class="confirm-dialog">
+  <p id="confirm-dialog-text"></p>
+  <div class="confirm-dialog-actions">
+    <button type="button" class="btn-primary" id="confirm-dialog-ok">تأكيد</button>
+    <button type="button" class="btn" id="confirm-dialog-cancel">إلغاء</button>
+  </div>
+</dialog>
+<script>
+(function(){
+  var dlg = document.getElementById("confirm-dialog");
+  if (!dlg || typeof dlg.showModal !== "function") { return; }
+  var msg = document.getElementById("confirm-dialog-text");
+  var okBtn = document.getElementById("confirm-dialog-ok");
+  var cancelBtn = document.getElementById("confirm-dialog-cancel");
+  var pending = null;
+  var closing = false;
+  function ask(text, cb) { msg.textContent = text; pending = cb; dlg.showModal(); }
+  function resolve(yes) {
+    if (!dlg.open) { return; }
+    closing = true;
+    dlg.close();
+    closing = false;
+    var cb = pending; pending = null;
+    if (cb) { cb(yes); }
+  }
+  okBtn.addEventListener("click", function () { resolve(true); });
+  cancelBtn.addEventListener("click", function () { resolve(false); });
+  // Esc / backdrop close counts as "no" — but not when resolve()
+  // just closed the dialog itself (closing guard above).
+  dlg.addEventListener("close", function () {
+    if (closing) { return; }
+    var cb = pending; pending = null;
+    if (cb) { cb(false); }
+  });
+  // Forms: data-confirm on the <form> asks once, then resubmits with
+  // requestSubmit so the submit event (and the beforeunload bypass)
+  // still fires; the confirmed flag lets the second pass through.
+  document.addEventListener("submit", function (ev) {
+    var f = ev.target && ev.target.closest ? ev.target.closest("form[data-confirm]") : null;
+    if (!f || f.dataset.confirmed) { return; }
+    ev.preventDefault();
+    ask(f.getAttribute("data-confirm"), function (yes) {
+      if (!yes) { return; }
+      f.dataset.confirmed = "1";
+      if (typeof f.requestSubmit === "function") { f.requestSubmit(); } else { f.submit(); }
+    });
+  }, true);
+  // Checkboxes: data-confirm on the box asks when it is ticked; a
+  // "no" unticks it again.
+  document.addEventListener("change", function (ev) {
+    var box = ev.target;
+    if (!box || !box.matches || !box.matches("input[type=checkbox][data-confirm]")) { return; }
+    if (!box.checked) { return; }
+    ask(box.getAttribute("data-confirm"), function (yes) {
+      if (!yes) { box.checked = false; }
+    });
+  });
+})();
+</script>
 {{/* H-9 hub-X exit confirmation: beforeunload asks before the tab /
    window is closed (browsers show their own generic text — the Arabic
    wording cannot be forced). In-app navigation (links / form submits)

@@ -101,22 +101,25 @@ nav.mainnav{
 @media (max-width:1199px){
   nav.mainnav{flex-wrap:wrap;overflow-x:visible}
 }
+/* The 1199px breakpoint is deliberate: breakpoint boundaries are
+   conventional values, not grid steps — it stays while the widths
+   around it move onto the 4px grid. */
 nav.mainnav a{color:var(--text);text-decoration:none;font-weight:500;font-size:14px;padding:6px 12px;border-radius:8px;white-space:nowrap}
 nav.mainnav a:hover{background:var(--surface-muted);text-decoration:none}
-nav.mainnav a.active{color:var(--accent);background:var(--surface-muted);box-shadow:inset 0 0 0 1px var(--accent)}
+nav.mainnav a.active{color:var(--text);background:var(--surface-muted);box-shadow:inset 0 0 0 1px var(--accent)}
 
 /* ---- Layout ---- */
-main{max-width:1250px;margin:0 auto;padding:20px}
-@media (max-width:1200px){input[name="product"]{min-width:26em !important}}
-/* E-F1 (fix round 2): the R-F2 batch floor (inline min-width:7.7em) applies
+main{max-width:1252px;margin:0 auto;padding:20px}
+@media (max-width:1200px){input[name="product"]{min-width:416px !important}}
+/* E-F1 (fix round 2): the R-F2 batch floor (inline min-width:124px) applies
    at all widths and squeezes the 1024px table, price 46->37px, so "12.50"
    clips (37 vs 41). At <=1200px the floor drops back to 0 — the F-B1 state
    (batch ~53px, price 46px). The min-width drop alone leaves the batch
    input at its natural size-8 width (~78px), so the guard also caps it
-   at 3.9em to restore the F-B1 allocation. Accepted trade: the 13-char
+   at 64px to restore the F-B1 allocation. Accepted trade: the 13-char
    batch code clips again at <=1200px, as it did before R-F2; the wide fit
    still holds at 1280px and above, where the guard does not apply. */
-@media (max-width:1200px){input[name="batch"]{min-width:0 !important;max-width:3.9em !important}}
+@media (max-width:1200px){input[name="batch"]{min-width:0 !important;max-width:64px !important}}
 h1{margin:0 0 12px;font-size:28px;line-height:1.15;font-weight:500}
 h2{margin:16px 0 8px;font-size:20px;font-weight:500}
 h3{margin:16px 0 8px;font-size:16px;font-weight:500}
@@ -180,7 +183,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .btn-small{padding:8px 16px;font-size:14px;min-height:40px}
 .auth-card,.error-card{
   max-width:520px;margin:24px auto;background:var(--surface);
-  border:1px solid var(--border);border-radius:12px;padding:24px;box-shadow:var(--shadow);
+  border:1px solid var(--border);border-radius:12px;padding:20px;box-shadow:var(--shadow);
 }
 .error-card{max-width:640px}
 .error-text{font-size:16px}
@@ -213,7 +216,11 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .totals-card{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
   padding:20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  gap:12px;margin:12px 0 80px;box-shadow:var(--shadow);
+  /* Clearance under the totals card = the sticky actions bar's own
+     height (44px button + 12px + 12px vertical padding = 68px) + one
+     12px gap, so the last totals row never slides under the sticky
+     bar; the bar's 1px top border sits inside the 12px gap. */
+  gap:12px;margin:12px 0 calc(44px + 12px + 12px + 12px);box-shadow:var(--shadow);
 }
 .totals-item{display:flex;flex-direction:column;gap:2px}
 .totals-label{color:var(--muted);font-size:14px}
@@ -246,7 +253,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .card{
   display:flex;flex-direction:column;gap:4px;align-items:center;
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
-  padding:20px 16px;text-align:center;text-decoration:none;color:var(--text);
+  padding:20px;text-align:center;text-decoration:none;color:var(--text);
   font-weight:600;box-shadow:var(--shadow);
   transition:border-color 150ms var(--ease),background-color 150ms var(--ease);
 }
@@ -268,6 +275,26 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .strong{font-weight:600}
 .print-sheet{max-width:800px;margin:0 auto}
 .print-sheet h1,.print-sheet .print-center{text-align:center}
+
+/* ---- Shared confirm dialog ---- */
+/* The one styled confirm for the whole app (replaces every native
+   confirm()/alert()): a <dialog> in chrome-bottom, opened by the
+   delegated data-confirm handler in layout.html. Quiet chrome — card
+   surface, hairline border, no glow, no gradient. */
+.confirm-dialog{border:1px solid var(--border-strong);border-radius:12px;padding:20px;max-width:480px;background:var(--surface);color:var(--text)}
+.confirm-dialog::backdrop{background:rgba(0,0,0,.4)}
+.confirm-dialog p{margin:0 0 16px}
+.confirm-dialog-actions{display:flex;gap:12px;justify-content:flex-start}
+
+/* ---- Dashboard rhythm ---- */
+/* One main element (the latest-invoices table, full width) above a
+   two-across grid of narrower card sections — same content and order,
+   different in kind and size, so the page reads as wide/narrow
+   instead of six equal tables. */
+.dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:12px 0}
+.dash-grid section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
+.dash-grid section h2{margin:0 0 8px;font-size:16px}
+.dash-grid section table{margin:0}
 
 /* ---- Tables ---- */
 table{width:100%;border-collapse:collapse;background:var(--surface);margin:12px 0}

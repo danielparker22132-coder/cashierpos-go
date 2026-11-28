@@ -9,7 +9,12 @@
 .hub-sell{display:flex;align-items:center;justify-content:center;min-height:56px;width:100%;font-size:18px;font-weight:600;margin:12px 0;text-decoration:none;box-sizing:border-box}
 .hub-chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .hub-chip{min-height:44px;padding:8px 16px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-bottom-width:1px;border-radius:8px;cursor:pointer;font-size:16px;font-weight:600}
-.hub-chip[aria-expanded="true"]{background:var(--surface-muted)}
+/* UNSLP-2 (PyQt hub.py _style_section_chip): ONE accent — the top
+   border is the accent ONLY while its section is expanded; a collapsed
+   chip carries the 1px hairline from .hub-chip above. The old five
+   section colours (blue/green/amber/purple/grey, one per section) are
+   gone: every section highlighted meant nothing led. */
+.hub-chip[aria-expanded="true"]{background:var(--surface-muted);border-top:4px solid var(--accent)}
 .hub-panel{margin:4px 0 12px}
 .hub-panel .hub{margin-top:0}
 .hub-latest{margin:12px 0;padding:20px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
@@ -33,48 +38,47 @@
 {{if .Data}}
 {{if eq .Data.ShiftState "open"}}
 <div class="alert ok">{{template "icon-check"}} شيفت مفتوح <span class="strong">#{{.Data.ShiftID}}</span> — <a href="/shifts">فتح شاشة الشيفت</a></div>
-{{else if can .User "open_shift"}}
-<div class="alert warn" role="alert" id="hub-shift-prompt">{{template "icon-alert"}} {{if eq .Data.ShiftState "closed_today"}}يوجد يوم عمل محفوظ لهذا اليوم. يمكنك استكماله من شاشة الشيفت.{{else}}لا يوجد شيفت مفتوح — افتح شيفت قبل البيع أو التحصيل.{{end}} <a class="btn btn-small" href="/shifts">فتح شاشة الشيفت</a><button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-shift-prompt">إغلاق</button></div>
 {{end}}
-{{/* H-6: dismissible hub-load low-stock alert (hub load only — this
-   file renders on the hub alone, never on other navigations).
-   PR-L1: the "وصل للحد الأدنى" sentence lives ONLY in the alerts
-   strip below (the persistent surface); this alert keeps a shorter
-   wording so the sentence is not shown twice. */}}
-{{if gt .Data.LowStockCount 0}}
-<div class="alert warn" role="alert" id="hub-lowstock-alert">{{template "icon-alert"}} تنبيه: يوجد {{.Data.LowStockCount}} صنف منخفض المخزون {{if can .User "view_products"}}<a href="/products">عرض المنتجات</a>{{end}}<button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-lowstock-alert">إغلاق</button></div>
-{{end}}
-{{/* H-6 startup inventory popup (Admin/Manager only; counts are filled
-   only for them in hubData): expired / near-expiry 7d / vendor-due. */}}
-{{if or (gt .Data.ExpiredCount 0) (gt .Data.NearExpiryCount 0) (gt .Data.VendorDueCount 0)}}
-<div class="alert warn" role="alert" id="hub-inventory-alert">{{template "icon-alert"}} تنبيه المخزون عند بدء التشغيل:
-{{if gt .Data.ExpiredCount 0}}<div>يوجد {{.Data.ExpiredCount}} صنف منتهي الصلاحية.</div>{{end}}{{if gt .Data.NearExpiryCount 0}}<div>يوجد {{.Data.NearExpiryCount}} صنف ينتهي خلال 7 أيام.</div>{{end}}{{if gt .Data.VendorDueCount 0}}<div>يوجد {{.Data.VendorDueCount}} مورد له مستحقات قريبة.</div>{{end}}<button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-inventory-alert">إغلاق</button></div>
-{{end}}
-{{/* FIX-12 SW-M03: due-payables reminder — first hub render of the
-   day only (dedupe flag lives in hubData); links to the dedicated
-   alerts page. Hidden entirely when nothing is due. */}}
-{{if .Data.ShowDuePayablesReminder}}
-<div class="alert warn" role="alert" id="hub-payables-reminder">{{template "icon-alert"}} تنبيه المستحقات: يوجد {{.Data.DuePayablesCount}} مستحق واجب السداد أو قريب الاستحقاق — <a href="/payables/alerts">عرض المستحقات المستحقة</a><button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-payables-reminder">إغلاق</button></div>
+{{/* Consolidated hub alerts band (unslop C9/L5): the four warn banners
+   that used to stack here (shift prompt, low-stock alert, startup
+   inventory alert, due-payables reminder) are ONE warn band listing
+   each count with its link, extending the old hub-alerts-strip
+   pattern — the strip itself is folded in too (its low-stock sentence
+   and pending-evidence line live here now, so the sentence appears
+   exactly once). One dismiss button hides the whole band; the
+   dismissal persists in localStorage keyed by the alert set
+   (data-alerts-sig), so a reload hides the same alerts but any new
+   count shows the band again. The shift-open line above stays its
+   own ok status, and the layout orders-banner stays the only other
+   band on the page. */}}
+{{if or (and (ne .Data.ShiftState "open") (can .User "open_shift")) (gt .Data.LowStockCount 0) (gt .Data.ExpiredCount 0) (gt .Data.NearExpiryCount 0) (gt .Data.VendorDueCount 0) .Data.ShowDuePayablesReminder (gt .PendingEvidence 0)}}
+<div class="alert warn hub-alerts-strip" id="hub-alerts-band" role="status" data-alerts-sig="{{.Data.ShiftState}}|{{.Data.LowStockCount}}|{{.Data.ExpiredCount}}|{{.Data.NearExpiryCount}}|{{.Data.VendorDueCount}}|{{if .Data.ShowDuePayablesReminder}}{{.Data.DuePayablesCount}}{{else}}0{{end}}|{{.PendingEvidence}}">
+  {{if and (ne .Data.ShiftState "open") (can .User "open_shift")}}<span>{{if eq .Data.ShiftState "closed_today"}}يوجد يوم عمل محفوظ لهذا اليوم. يمكنك استكماله من شاشة الشيفت.{{else}}لا يوجد شيفت مفتوح — افتح شيفت قبل البيع أو التحصيل.{{end}} <a href="/shifts">فتح شاشة الشيفت</a></span>{{end}}
+  {{if gt .Data.LowStockCount 0}}<span>{{.Data.LowStockCount}} صنف وصل للحد الأدنى في المخزون — <a href="/products">عرض المنتجات</a></span>{{end}}
+  {{if gt .Data.ExpiredCount 0}}<span>يوجد {{.Data.ExpiredCount}} صنف منتهي الصلاحية.</span>{{end}}
+  {{if gt .Data.NearExpiryCount 0}}<span>يوجد {{.Data.NearExpiryCount}} صنف ينتهي خلال 7 أيام.</span>{{end}}
+  {{if gt .Data.VendorDueCount 0}}<span>يوجد {{.Data.VendorDueCount}} مورد له مستحقات قريبة.</span>{{end}}
+  {{if .Data.ShowDuePayablesReminder}}<span>تنبيه المستحقات: يوجد {{.Data.DuePayablesCount}} مستحق واجب السداد أو قريب الاستحقاق — <a href="/payables/alerts">عرض المستحقات المستحقة</a></span>{{end}}
+  {{if gt .PendingEvidence 0}}<span>{{.PendingEvidence}} بانتظار مراجعة دليل الدفع — <a href="/orders">عرض الطلبات</a></span>{{end}}
+  <button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-alerts-band">إغلاق</button>
+</div>
 {{end}}
 {{end}}
 
 {{/* H-8: bells hidden at 0 — each bell renders only with a nonzero
-   count. Audit bell Admin/Manager-only (view_audit); the web orders
-   bell keeps its global 5 s poll in layout.html, untouched here. */}}
+   count. The bells come from the shared "bells" partial in layout.html
+   (same markup in the topbar, the nav and here); the audit bell uses
+   the shield so the two bells are distinct, the notifications bell
+   keeps the bell glyph. */}}
 <div class="bells">
-  {{if can .User "view_audit"}}{{if gt .UnreadAudit 0}}
-    <a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-bell"}} تنبيهات التدقيق <span class="count num">{{.UnreadAudit}}</span></a>
-  {{end}}{{end}}
-  {{if gt .UnreadNotif 0}}
-  <a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.UnreadNotif}}</span></a>
-  {{end}}
+  {{template "bells" (bellCtx . "link")}}
 </div>
 
 {{/* H-1: hub search — live permission-filtered dropdown of the hub
    destinations the current user may open (same `can` gates as the
    cards below). Enter opens the first match; empty query opens nothing. */}}
 <div class="hub-search">
-  <input type="search" id="hub-search" placeholder="ابحث عن شاشة... مثال: المخزون" aria-label="ابحث عن شاشة" autocomplete="off">
+  <input type="search" id="hub-search" placeholder="ابحث عن شاشة" aria-label="ابحث عن شاشة" autocomplete="off">
   <ul class="hub-search-results" id="hub-search-results" hidden></ul>
 </div>
 <div id="hub-search-data" hidden>
@@ -134,18 +138,10 @@
   <div class="summary-box"><span class="summary-label">طلبات متجر معلقة</span><span class="summary-value num">{{if .Data.PendingOrdersKnown}}{{.Data.PendingOrders}}{{else}}غير متصل{{end}}</span></div>
 </div>
 
-{{/* H-6: alerts strip combining low-stock + pending-evidence counts,
-   hidden entirely when both are 0 (never a stale count). */}}
-{{if or (gt .Data.LowStockCount 0) (gt .PendingEvidence 0)}}
-<div class="alert warn hub-alerts-strip" id="hub-alerts-strip" role="status">
-  {{if gt .Data.LowStockCount 0}}<span>{{.Data.LowStockCount}} صنف وصل للحد الأدنى في المخزون — <a href="/products">عرض المنتجات</a></span>{{end}}
-  {{if gt .PendingEvidence 0}}<span>{{.PendingEvidence}} بانتظار مراجعة دليل الدفع — <a href="/orders">عرض الطلبات</a></span>{{end}}
-</div>
-{{end}}
 {{end}}
 
-{{/* H-2: five sections, same titles / membership / accents as PyQt
-   _HUB_SECTIONS (hub.py:223-238; accents hub.py:244-251). Chips open
+{{/* H-2: five sections, same titles / membership as PyQt
+   _HUB_SECTIONS (hub.py). Chips open
    one panel at a time; re-tap collapses. Sales stays out of the
    البيع اليومي panel — it is the primary button above. Route notes:
    حالة الشيفت + النقدية والدرج share the /shifts screen (no dedicated
@@ -154,11 +150,11 @@
    nothing openable shows the empty-section line (filled by JS). */}}
 <h2>كل الشاشات</h2>
 <div class="hub-chips">
-  <button type="button" class="hub-chip" data-section="s1" style="border-top:4px solid #2563eb" aria-expanded="true">البيع اليومي</button>
-  <button type="button" class="hub-chip" data-section="s2" style="border-top:4px solid #059669" aria-expanded="false">المخزون والمنتجات</button>
-  <button type="button" class="hub-chip" data-section="s3" style="border-top:4px solid #d97706" aria-expanded="false">العملاء والفواتير</button>
-  <button type="button" class="hub-chip" data-section="s4" style="border-top:4px solid #7c3aed" aria-expanded="false">التقارير والتحليل</button>
-  <button type="button" class="hub-chip" data-section="s5" style="border-top:4px solid #475569" aria-expanded="false">الإدارة</button>
+  <button type="button" class="hub-chip" data-section="s1" aria-expanded="true">البيع اليومي</button>
+  <button type="button" class="hub-chip" data-section="s2" aria-expanded="false">المخزون والمنتجات</button>
+  <button type="button" class="hub-chip" data-section="s3" aria-expanded="false">العملاء والفواتير</button>
+  <button type="button" class="hub-chip" data-section="s4" aria-expanded="false">التقارير والتحليل</button>
+  <button type="button" class="hub-chip" data-section="s5" aria-expanded="false">الإدارة</button>
 </div>
 
 <div class="hub-panel" id="hub-panel-s1"><div class="hub">
@@ -178,8 +174,8 @@
      sees it via create_vendor). */}}
   {{if or (can .User "manage_vendors") (can .User "create_vendor") (can .User "view_reports")}}<a class="card" href="/vendors"><span class="card-icon">{{template "icon-factory"}}</span><span class="card-title">الموردون</span><span class="card-desc">موردون وفواتير شراء</span></a>{{end}}
   {{if can .User "view_payables"}}<a class="card" href="/payables"><span class="card-icon">{{template "icon-calendar"}}</span><span class="card-title">المستحقات</span><span class="card-desc">مستحقات الموردين والسداد</span></a>{{end}}
-  {{if can .User "view_transfers"}}<a class="card" href="/transfers"><span class="card-icon">{{template "icon-undo"}}</span><span class="card-title">التحويلات</span><span class="card-desc">تحويلات بين المستخدمين</span></a>{{end}}
-  {{if can .User "view_zones"}}<a class="card" href="/zones"><span class="card-icon">{{template "icon-gear"}}</span><span class="card-title">مناطق التوصيل</span><span class="card-desc">مناطق ورسوم التوصيل</span></a>{{end}}
+  {{if can .User "view_transfers"}}<a class="card" href="/transfers"><span class="card-icon">{{template "icon-swap"}}</span><span class="card-title">التحويلات</span><span class="card-desc">تحويلات بين المستخدمين</span></a>{{end}}
+  {{if can .User "view_zones"}}<a class="card" href="/zones"><span class="card-icon">{{template "icon-pin"}}</span><span class="card-title">مناطق التوصيل</span><span class="card-desc">مناطق ورسوم التوصيل</span></a>{{end}}
 </div></div>
 
 <div class="hub-panel" id="hub-panel-s3" hidden><div class="hub">
@@ -196,19 +192,19 @@
   {{if can .User "view_reports"}}<a class="card" href="/reports"><span class="card-icon">{{template "icon-chart"}}</span><span class="card-title">التقارير</span><span class="card-desc">مبيعات وأرباح وديون</span></a>{{end}}
   {{if can .User "view_profit_analysis"}}<a class="card" href="/reports/profit-analysis"><span class="card-icon">{{template "icon-tag"}}</span><span class="card-title">تحليل الربح</span><span class="card-desc">أرباح المنتجات والفترات</span></a>{{end}}
   {{if can .User "view_return_analysis"}}<a class="card" href="/reports/returns"><span class="card-icon">{{template "icon-search"}}</span><span class="card-title">تحليل المرتجعات</span><span class="card-desc">مرتجعات وأسبابها</span></a>{{end}}
-  {{if can .User "view_payment_report"}}<a class="card" href="/reports/payments"><span class="card-icon">{{template "icon-banknote"}}</span><span class="card-title">تقرير طرق الدفع</span><span class="card-desc">نقدي وفيزا ومحافظ</span></a>{{end}}
-  {{if can .User "shift_monitor"}}<a class="card" href="/shifts/monitor"><span class="card-icon">{{template "icon-clock"}}</span><span class="card-title">مراقبة الشيفتات</span><span class="card-desc">متابعة شيفتات الموظفين</span></a>{{end}}
-  {{if can .User "access_dashboard"}}<a class="card" href="/dashboard"><span class="card-icon">{{template "icon-database"}}</span><span class="card-title">لوحة تحكم المدير</span><span class="card-desc">مؤشرات وإدارة المتجر</span></a>{{end}}
+  {{if can .User "view_payment_report"}}<a class="card" href="/reports/payments"><span class="card-icon">{{template "icon-card"}}</span><span class="card-title">تقرير طرق الدفع</span><span class="card-desc">نقدي وفيزا ومحافظ</span></a>{{end}}
+  {{if can .User "shift_monitor"}}<a class="card" href="/shifts/monitor"><span class="card-icon">{{template "icon-eye"}}</span><span class="card-title">مراقبة الشيفتات</span><span class="card-desc">متابعة شيفتات الموظفين</span></a>{{end}}
+  {{if can .User "access_dashboard"}}<a class="card" href="/dashboard"><span class="card-icon">{{template "icon-gauge"}}</span><span class="card-title">لوحة تحكم المدير</span><span class="card-desc">مؤشرات وإدارة المتجر</span></a>{{end}}
 </div></div>
 
 <div class="hub-panel" id="hub-panel-s5" hidden><div class="hub">
   {{if can .User "manage_users"}}<a class="card" href="/users"><span class="card-icon">{{template "icon-user"}}</span><span class="card-title">المستخدمون</span><span class="card-desc">حسابات وأدوار</span></a>{{end}}
   {{if can .User "register_expense"}}<a class="card" href="/expenses"><span class="card-icon">{{template "icon-minus"}}</span><span class="card-title">المصروفات</span><span class="card-desc">تسجيل مصروف جديد</span></a>{{end}}
-  {{if can .User "view_attendance"}}<a class="card" href="/attendance"><span class="card-icon">{{template "icon-calendar"}}</span><span class="card-title">الحضور</span><span class="card-desc">حضور وانصراف الموظفين</span></a>{{end}}
+  {{if can .User "view_attendance"}}<a class="card" href="/attendance"><span class="card-icon">{{template "icon-calendar-check"}}</span><span class="card-title">الحضور</span><span class="card-desc">حضور وانصراف الموظفين</span></a>{{end}}
   {{if can .User "access_daily_close"}}<a class="card" href="/dailyclose"><span class="card-icon">{{template "icon-lock"}}</span><span class="card-title">الإغلاق اليومي</span><span class="card-desc">إغلاق يوم العمل</span></a>{{end}}
   {{if can .User "view_audit"}}<a class="card" href="/audit"><span class="card-icon">{{template "icon-shield"}}</span><span class="card-title">التدقيق</span><span class="card-desc">إجراءات وتنبيهات التدقيق</span></a>{{end}}
   {{if can .User "access_settings"}}<a class="card" href="/settings"><span class="card-icon">{{template "icon-gear"}}</span><span class="card-title">الإعدادات</span><span class="card-desc">المحل والنسخ الاحتياطي</span></a>{{end}}
-  <a class="card" href="/notifications"><span class="card-icon">{{template "icon-bell"}}</span><span class="card-title">التنبيهات</span><span class="card-desc">تنبيهاتك غير المقروءة {{if gt .UnreadNotif 0}}<span class="count num">{{.UnreadNotif}}</span>{{end}}</span></a>
+  <a class="card" href="/notifications"><span class="card-icon">{{template "icon-alert"}}</span><span class="card-title">التنبيهات</span><span class="card-desc">تنبيهاتك غير المقروءة {{if gt .UnreadNotif 0}}<span class="count num">{{.UnreadNotif}}</span>{{end}}</span></a>
 </div></div>
 
 {{/* H-5: latest-3 invoices, display-only (no invoice-open path). */}}
@@ -242,9 +238,29 @@
   dismissBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
       var t = document.getElementById(btn.getAttribute("data-dismiss"));
-      if (t) { t.hidden = true; }
+      if (t) {
+        t.hidden = true;
+        // The consolidated alerts band persists its dismissal in
+        // localStorage, keyed by the exact alert set (data-alerts-sig):
+        // the same alerts stay hidden on reload, but any new count
+        // changes the signature and shows the band again.
+        var sig = t.getAttribute("data-alerts-sig");
+        if (sig) {
+          try { localStorage.setItem("cashierpos_hub_alerts_dismissed", sig); } catch (e) {}
+        }
+      }
     });
   });
+  // A band dismissed for this exact alert set stays hidden on reload.
+  (function () {
+    var band = document.getElementById("hub-alerts-band");
+    if (!band) { return; }
+    try {
+      if (localStorage.getItem("cashierpos_hub_alerts_dismissed") === band.getAttribute("data-alerts-sig")) {
+        band.hidden = true;
+      }
+    } catch (e) {}
+  })();
 
   var chips = document.querySelectorAll(".hub-chip");
   chips.forEach(function (chip) {

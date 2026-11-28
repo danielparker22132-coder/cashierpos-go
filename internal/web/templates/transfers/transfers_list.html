@@ -22,7 +22,7 @@
           <button type="submit">اعتماد</button>
         </form>
         {{if can $.User "reject_transfer"}}
-        <form method="post" action="/transfers/{{.ID}}/reject" style="display:inline" onsubmit="return confirm('هل تريد رفض هذا التحويل؟')">
+        <form method="post" action="/transfers/{{.ID}}/reject" style="display:inline" data-confirm="هل تريد رفض هذا التحويل؟">
           <input type="hidden" name="note" value="">
           <button type="submit">رفض</button>
         </form>

@@ -23,8 +23,8 @@
   <label>الحد الأدنى للفاتورة (ج.م) — لخصم النسبة عند حد أدنى <input name="threshold" value="{{index .Data "threshold"}}" placeholder="مثال: 200.00"></label>
   <label>اشترِ X (عدد الوحدات المدفوعة) — لـ «اشترِ واحصل مجانًا» <input name="buy_x" value="{{index .Data "buy_x"}}" placeholder="مثال: 2"></label>
   <label>احصل على Y مجانًا — لـ «اشترِ واحصل مجانًا» <input name="free_y" value="{{index .Data "free_y"}}" placeholder="مثال: 1"></label>
-  <label>يبدأ في <input name="start_at" placeholder="YYYY-MM-DD أو YYYY-MM-DD HH:MM:SS" value="{{if $o}}{{$o.StartAt}}{{end}}"></label>
-  <label>ينتهي في <input name="end_at" placeholder="YYYY-MM-DD (يشمل اليوم كاملًا)" value="{{if $o}}{{$o.EndAt}}{{end}}"></label>
+  <label>يبدأ في <input type="date" name="start_at" value="{{if $o}}{{datePart $o.StartAt}}{{end}}"></label>
+  <label>ينتهي في <input type="date" name="end_at" value="{{if $o}}{{datePart $o.EndAt}}{{end}}"></label>
   <label>مدة العرض <select class="offer-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></label>
   <label><input type="checkbox" name="is_active" value="1" {{if $o}}{{if $o.IsActive}}checked{{end}}{{else}}checked{{end}}> مفعّل</label>
 

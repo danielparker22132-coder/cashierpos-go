@@ -16,7 +16,7 @@
   <label>الحد الأدنى للكمية <input name="min_quantity" value="{{if $p}}{{qty $p.MinQuantity}}{{else}}5{{end}}"></label>
   <label>الوحدة <input name="unit" value="{{if $p}}{{$p.Unit}}{{else}}قطعة{{end}}"></label>
   <label>الصلاحية من <input type="date" name="expiry_from"></label>
-  <label>تاريخ الصلاحية <input name="expiry_date" placeholder="YYYY-MM-DD" value="{{if $p}}{{$p.ExpiryDate}}{{end}}"></label>
+  <label>تاريخ الصلاحية <input type="date" name="expiry_date" value="{{if $p}}{{$p.ExpiryDate}}{{end}}"></label>
   <label>مدة الصلاحية <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></label>
   <label>رقم التشغيلة <input name="batch_number" value="{{if $p}}{{$p.BatchNumber}}{{end}}"></label>
   <label>أيام تنبيه الصلاحية <input name="expiry_alert_days" value="{{if $p}}{{$p.ExpiryAlertDays}}{{else}}30{{end}}"></label>

@@ -1,6 +1,9 @@
 {{template "chrome-top" .}}
 {{$inv := index .Data "invoice"}}
 <h1>فاتورة رقم {{$inv.Summary.Number}}</h1>
+{{/* Receipt line — the signature one-liner (number — net total — method),
+   the same strip the hub latest-invoices and the print view carry. */}}
+<p>فاتورة {{$inv.Summary.Number}} — {{egp $inv.Summary.Net}} — {{payMethodAr $inv.Summary.PaymentMethod}}</p>
 <p>
   العميل: <span class="strong">{{$inv.Summary.CustomerName}}</span> |
   النوع: {{saleTypeAr $inv.Summary.SaleType}} |
@@ -68,7 +71,7 @@
 
 {{if and (index .Data "canCancel") (not $inv.Summary.IsCanceled)}}
 <h2>إلغاء الفاتورة</h2>
-<form method="post" action="/api/sales/{{$inv.Summary.ID}}/cancel" class="form" onsubmit="return confirm('هل أنت متأكد من إلغاء هذه الفاتورة؟ سيُعاد المخزون ويُعكس الدين ويُسترد المبلغ النقدي');">
+<form method="post" action="/api/sales/{{$inv.Summary.ID}}/cancel" class="form" data-confirm="هل أنت متأكد من إلغاء هذه الفاتورة؟ سيُعاد المخزون ويُعكس الدين ويُسترد المبلغ النقدي">
   <label>سبب الإلغاء (إلزامي) <input name="reason" required></label>
   <button type="submit" class="btn-primary">إلغاء الفاتورة</button>
 </form>

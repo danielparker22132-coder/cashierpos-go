@@ -23,7 +23,7 @@
 {{end}}
 {{if .Data.Shift.Notes}}<p>ملاحظات: {{.Data.Shift.Notes}}</p>{{end}}
 {{if .Data.Shift.IsOpen}}
-<form method="post" action="/shifts/close" class="form inline" onsubmit="return confirm('هل أنت متأكد من إغلاق الشيفت الآن؟')">
+<form method="post" action="/shifts/close" class="form inline" data-confirm="هل أنت متأكد من إغلاق الشيفت الآن؟">
   <input type="hidden" name="shift_id" value="{{.Data.Shift.ID}}">
   <button type="submit" class="btn btn-primary">{{template "icon-lock"}} إغلاق الشيفت</button>
 </form>

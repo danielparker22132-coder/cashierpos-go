@@ -43,7 +43,7 @@
 <p>
 {{if and (index .Data "canManage") (eq $st.Status "open")}}
   <form method="post" action="/stocktake/{{$st.ID}}/close" style="display:inline"><button type="submit" class="btn-primary">إغلاق الجلسة (تجميد العدّ)</button></form>
-  <form method="post" action="/stocktake/{{$st.ID}}/cancel" style="display:inline" onsubmit="return confirm('إلغاء هذه الجلسة؟ لن يتغير أي مخزون');"><button type="submit">إلغاء الجلسة</button></form>
+  <form method="post" action="/stocktake/{{$st.ID}}/cancel" style="display:inline" data-confirm="إلغاء هذه الجلسة؟ لن يتغير أي مخزون"><button type="submit">إلغاء الجلسة</button></form>
 {{end}}
 {{if and (index .Data "canApprove") (eq $st.Status "closed") (eq $st.ApprovedAt "")}}
   <form method="post" action="/stocktake/{{$st.ID}}/approve" class="form">

@@ -25,7 +25,7 @@
 </form>
 
 <h2>مرتجع كامل</h2>
-<form method="post" action="/returns/all" class="form inline">
+<form method="post" action="/returns/all" class="form inline" data-confirm="سيتم إرجاع كل الكميات المتاحة في الفاتورة. متابعة؟">
   <label>رقم الفاتورة (InvoiceID) <input name="invoice_id" required inputmode="numeric"></label>
   <label>سبب المرتجع <input name="reason" required></label>
   <label>طريقة دفع المرتجع
@@ -35,7 +35,7 @@
       <option value="Vodafone Cash">فودافون كاش</option>
     </select>
   </label>
-  <button type="submit" class="btn btn-primary" onclick="return confirm('سيتم إرجاع كل الكميات المتاحة في الفاتورة. متابعة؟')">{{template "icon-undo"}} إرجاع الكل</button>
+  <button type="submit" class="btn btn-primary">{{template "icon-undo"}} إرجاع الكل</button>
 </form>
 
 <h2>مرتجعات اليوم</h2>
@@ -44,6 +44,7 @@
   <label>إلى <input type="date" name="to" value="{{.Data.To}}"></label>
   <button type="submit">عرض</button>
 </form>
+{{$hasApprox := false}}{{range .Data.Returns}}{{if approxReturn .UnitPrice .Qty .TotalRefund}}{{$hasApprox = true}}{{end}}{{end}}
 <table>
   <thead><tr><th>رقم المرتجع</th><th>الفاتورة</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>قيمة المرتجع</th><th>مجاني مسترد</th><th>السبب</th><th>المستخدم</th><th>التاريخ</th><th>طريقة الدفع</th></tr></thead>
   <tbody>
@@ -59,12 +60,13 @@
       <td>{{.Reason}}</td>
       <td>{{.UserName}}</td>
       <td>{{.ReturnDate}}</td>
-      <td>{{.ReturnPaymentMethod}}</td>
+      <td>{{payMethodAr .ReturnPaymentMethod}}</td>
     </tr>
   {{else}}
     <tr><td colspan="11">لا توجد مرتجعات في الفترة</td></tr>
   {{end}}
   </tbody>
 </table>
+{{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 <p><a class="btn" href="/returns/analysis">{{template "icon-chart"}} تحليلات المرتجعات</a></p>
 {{template "chrome-bottom" .}}

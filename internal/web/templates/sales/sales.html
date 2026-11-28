@@ -37,12 +37,13 @@
     </label>
     <button type="button" id="add-btn">إضافة</button>
   </div>
+  <p class="hint" id="barcode-error" role="alert" hidden></p>
   <table id="cart" class="cart-table">
     <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة (ج.م)</th><th>خصم الصنف (ج.م)</th><th>الإجمالي</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
   <div id="cart-lines"></div>
-  <p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
+  <p class="hint" id="approx-legend" hidden>≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
   <div class="pos-pay">
     <label>خصم الفاتورة (ج.م) {{if not (index .Data "canDiscount")}}(غير مسموح لدورك — يُحفظ 0){{end}}
       <input name="invoice_discount" id="inv-disc" value="0.00 ج.م" {{if not (index .Data "canDiscount")}}disabled{{end}}>
@@ -53,7 +54,7 @@
   </div>
   <div class="pos-checks">
     <label><input type="checkbox" name="allow_over_limit" value="1"> تجاوز حد الائتمان بموافقة المدير</label>
-    {{if index .Data "canBelowCost"}}<label><input type="checkbox" name="allow_below_cost" value="1" onclick="return confirm('السعر أقل من سعر الشراء — هل تريد البيع بخسارة؟')"> البيع بأقل من سعر الشراء (بيع بخسارة — بتأكيد صريح)</label>{{end}}
+    {{if index .Data "canBelowCost"}}<label><input type="checkbox" name="allow_below_cost" value="1" data-confirm="السعر أقل من سعر الشراء — هل تريد البيع بخسارة؟"> البيع بأقل من سعر الشراء (بيع بخسارة — بتأكيد صريح)</label>{{end}}
   </div>
   <label>ملاحظات <input name="notes"></label>
   <div class="totals-card" aria-label="ملخص الفاتورة">
@@ -281,6 +282,7 @@
     tbody.innerHTML = '';
     linesDiv.innerHTML = '';
     var gross = 0;
+    var anyApprox = false;
     cart.forEach(function(ln, i){
       // FIX-9 R9-L3: clamp the displayed row total at zero — a
       // discounted row parked at qty 0 has rowGross 0 but still
@@ -296,11 +298,16 @@
       // is not part of this check: the row total is gross minus
       // discount, and the marker is about price times qty vs gross.
       var avgApprox = ln.qty > 0 && Math.round(ln.price * ln.qty / 1000) !== rowGross(ln);
+      if (avgApprox) { anyApprox = true; }
       var tr = document.createElement('tr');
       tr.innerHTML = '<td>'+ln.name+'</td>'+
         '<td><input type="number" step="0.001" min="0" value="'+(ln.qty/1000)+'" data-i="'+i+'" data-f="qty" class="cart-input"></td>'+
-        '<td><input type="number" step="0.01" min="0" value="'+(ln.price/100).toFixed(2)+'" data-i="'+i+'" data-f="price" class="cart-input"'+(canEditPrice?'':' disabled')+'>'+(avgApprox?'<span title="سعر متوسط تقريبي">≈</span>':'')+'</td>'+
-        '<td><input type="number" step="0.01" min="0" value="'+(ln.disc/100).toFixed(2)+'" data-i="'+i+'" data-f="disc" class="cart-input"'+(canDiscount?'':' disabled')+'></td>'+
+        // Price/discount are text inputs (inputmode decimal) like the
+        // invoice-discount/paid inputs below: a number input cannot
+        // hold the "12.50 ج.م" blur suffix, and parseMoneyField
+        // already validates them exactly like the server.
+        '<td><input type="text" inputmode="decimal" value="'+(ln.price/100).toFixed(2)+'" data-i="'+i+'" data-f="price" class="cart-input"'+(canEditPrice?'':' disabled')+'>'+(avgApprox?'<span title="سعر متوسط تقريبي">≈</span>':'')+'</td>'+
+        '<td><input type="text" inputmode="decimal" value="'+(ln.disc/100).toFixed(2)+'" data-i="'+i+'" data-f="disc" class="cart-input"'+(canDiscount?'':' disabled')+'></td>'+
         '<td class="num">'+fmt(total)+'</td>'+
         '<td><button type="button" class="btn btn-small" data-del="'+i+'">حذف</button></td>';
       tbody.appendChild(tr);
@@ -327,6 +334,10 @@
         discPlaced = true;
       });
     });
+    // The ≈ legend shows only while a cart line is approximate
+    // (an empty cart, or exact-only lines, show no legend at all).
+    var legend = document.getElementById('approx-legend');
+    if (legend) { legend.hidden = !anyApprox; }
     // Invalid money input contributes 0 to the displayed totals —
     // it stays in the field untouched for the server to refuse.
     var invDisc = parseMoneyField(document.getElementById('inv-disc').value);
@@ -378,18 +389,29 @@
   });
   // "إلغاء" يمسح أصناف الفاتورة الحالية فقط — نفس ما يفعله F1، بلا حفظ.
   document.getElementById('clear-btn').addEventListener('click', function(){ cart = []; render(); });
+  // Barcode errors show inline (role="alert") instead of a native
+  // alert() — the lookup failure is quiet text under the add row.
+  function showBarcodeError(text){
+    var be = document.getElementById('barcode-error');
+    if (be) { be.textContent = text; be.hidden = false; }
+  }
+  function hideBarcodeError(){
+    var be = document.getElementById('barcode-error');
+    if (be) { be.textContent = ''; be.hidden = true; }
+  }
   document.getElementById('barcode').addEventListener('keydown', function(e){
     if (e.key !== 'Enter') return;
     e.preventDefault();
     var code = e.target.value.trim();
     if (!code) return;
     fetch('/api/products/barcode/' + encodeURIComponent(code)).then(function(r){return r.json();}).then(function(d){
-      if (!d.ok) { alert(d.error || 'لم يتم العثور على المنتج'); return; }
+      if (!d.ok) { showBarcodeError(d.error || 'لم يتم العثور على المنتج'); return; }
       var p = d.product;
+      hideBarcodeError();
       if (d.scale) { addLine(p.id, p.name + ' (وزني)', p.price_per_kg, d.scale.weight); }
       else { addLine(p.id, p.name, p.retail_price, 1000); }
       e.target.value = '';
-    }).catch(function(){ alert('تعذّر البحث عن الباركود'); });
+    }).catch(function(){ showBarcodeError('تعذّر البحث عن الباركود'); });
   });
   tbody.addEventListener('input', function(e){
     var i = parseInt(e.target.getAttribute('data-i'),10);
@@ -493,6 +515,16 @@
       var c = parseMoneyField(this.value);
       if (!isNaN(c)) this.value = (c/100).toFixed(2) + ' ج.م';
     });
+  });
+  // Same blur suffix for the cart price/discount inputs (T5): the
+  // column headers already carry (ج.م), and the totals show the
+  // suffixed format. Delegated focusout, because render() rebuilds
+  // the cart rows — a direct blur listener would not survive a render.
+  tbody.addEventListener('focusout', function(e){
+    var f = e.target.getAttribute ? e.target.getAttribute('data-f') : null;
+    if (f !== 'price' && f !== 'disc') { return; }
+    var c = parseMoneyField(e.target.value);
+    if (!isNaN(c)) { e.target.value = (c/100).toFixed(2) + ' ج.م'; }
   });
   // Fields render() does not otherwise observe still persist the cart.
   ['customer','sale-type','pay-method'].forEach(function(id){
