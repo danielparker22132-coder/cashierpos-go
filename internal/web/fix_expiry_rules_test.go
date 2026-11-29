@@ -896,6 +896,67 @@ func TestExpiryRules_PromoCustomDurationSequential(t *testing.T) {
 		t.Fatalf("L2 corrected number with garbage start: got to=%q from=%q err=%q errHidden=%v, want end untouched + stale error hidden",
 			got.To, got.From, got.CustomError, got.CustomErrorHidden)
 	}
+
+	// R3b-L1: a preset-computed end survives a custom clear. Pick
+	// preset 1d, type invalid custom 0 (refusal, end/sel untouched),
+	// clear the custom field — the error hides but the preset end
+	// and the preset selection both survive.
+	scs = []expiryScenario{
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel},
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel, Custom: "0", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel, Custom: "", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[0].To != "2026-01-16T23:59" || !results[0].ToComputed || results[0].Sel != "1d" {
+		t.Fatalf("R3b-L1 setup preset 1d: got to=%q computed=%v sel=%q, want 2026-01-16T23:59 computed=true sel=1d",
+			results[0].To, results[0].ToComputed, results[0].Sel)
+	}
+	if got := results[1]; got.To != "2026-01-16T23:59" || !got.ToComputed || got.Sel != "1d" ||
+		got.CustomError != promoCustomErrorMsg || got.CustomErrorHidden {
+		t.Fatalf("R3b-L1 invalid custom after preset: got to=%q computed=%v sel=%q err=%q errHidden=%v, want preset end/sel untouched + %q shown",
+			got.To, got.ToComputed, got.Sel, got.CustomError, got.CustomErrorHidden, promoCustomErrorMsg)
+	}
+	if got := results[2]; got.To != "2026-01-16T23:59" || !got.ToComputed || got.Sel != "1d" ||
+		got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("R3b-L1 clear-after-preset: got to=%q computed=%v sel=%q err=%q errHidden=%v, want preset end 2026-01-16T23:59 + sel 1d + no error",
+			got.To, got.ToComputed, got.Sel, got.CustomError, got.CustomErrorHidden)
+	}
+
+	// R3b-L1 mirror: custom fill, then clear — the custom-computed
+	// end is still cleared (the L1 behaviour is unchanged).
+	scs = []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[0].To != "2026-01-20T23:59" || !results[0].ToComputed {
+		t.Fatalf("R3b-L1 mirror setup fill: got to=%q computed=%v, want 2026-01-20T23:59 computed=true",
+			results[0].To, results[0].ToComputed)
+	}
+	if got := results[1]; got.To != "" || got.ToComputed || got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("R3b-L1 mirror clear-after-custom-fill: got to=%q computed=%v err=%q errHidden=%v, want end cleared + no error",
+			got.To, got.ToComputed, got.CustomError, got.CustomErrorHidden)
+	}
+
+	// R3b-L1 stale-origin guard: custom fill, then pick preset 1d
+	// (the end is now preset-computed, not custom-computed), then
+	// invalid custom 0, then clear — the preset end still survives.
+	scs = []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel, KeepEnd: true},
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel, Custom: "0", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+		{Duration: "1d", From: from, FromSel: fromSel, ToSel: toSel, Custom: "", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[1].To != "2026-01-16T23:59" || !results[1].ToComputed || results[1].Sel != "1d" || results[1].Custom != "" {
+		t.Fatalf("R3b-L1 stale-origin setup preset after custom: got to=%q computed=%v sel=%q custom=%q, want 2026-01-16T23:59 computed=true sel=1d custom empty",
+			results[1].To, results[1].ToComputed, results[1].Sel, results[1].Custom)
+	}
+	if got := results[3]; got.To != "2026-01-16T23:59" || !got.ToComputed || got.Sel != "1d" ||
+		got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("R3b-L1 stale-origin clear-after-preset: got to=%q computed=%v sel=%q err=%q errHidden=%v, want preset end 2026-01-16T23:59 + sel 1d + no error",
+			got.To, got.ToComputed, got.Sel, got.CustomError, got.CustomErrorHidden)
+	}
 }
 
 func expiryQueryString(t *testing.T, e *e2eEnv, query string, args ...any) string {

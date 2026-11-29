@@ -127,11 +127,26 @@
     if (input.dataset && input.dataset.durationComputed) {
       input.value = "";
       delete input.dataset.durationComputed;
+      delete input.dataset.durationCustomComputed;
+    }
+  }
+  function clearCustomComputed(input) {
+    if (input.dataset && input.dataset.durationCustomComputed) {
+      input.value = "";
+      delete input.dataset.durationComputed;
+      delete input.dataset.durationCustomComputed;
     }
   }
   function markComputed(input) {
     if (input.dataset) {
       input.dataset.durationComputed = "1";
+      delete input.dataset.durationCustomComputed;
+    }
+  }
+  function markCustomComputed(input) {
+    if (input.dataset) {
+      input.dataset.durationComputed = "1";
+      input.dataset.durationCustomComputed = "1";
     }
   }
   function watchManual(input) {
@@ -142,6 +157,7 @@
     input.addEventListener("input", function () {
       if (input.dataset) {
         delete input.dataset.durationComputed;
+        delete input.dataset.durationCustomComputed;
       }
     });
   }
@@ -281,7 +297,7 @@
     if (raw === "") {
       if (requireValue) {
         hideCustomError();
-        clearComputed(endInput);
+        clearCustomComputed(endInput);
       }
       return;
     }
@@ -306,7 +322,7 @@
     } else {
       endInput.value = fmt(endForDays(base, n), true);
     }
-    markComputed(endInput);
+    markCustomComputed(endInput);
   }
   var form0 = sel.closest("form");
   if (form0) {
