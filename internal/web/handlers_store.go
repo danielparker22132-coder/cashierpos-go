@@ -645,6 +645,18 @@ func (s *Server) handleAPIStoreCartPreview(w http.ResponseWriter, r *http.Reques
 			fail(err.Error())
 			return
 		}
+		// R2-L1 (review-2): refuse a zero (or negative) preview grand
+		// total, exactly as CreatePublicOnlineOrder does — otherwise
+		// the preview quotes a total for a cart checkout refuses.
+		// The error stays the same generic "not available" message
+		// as for a missing / over-stock product and never names a
+		// price. (A 100%-off cart on a PAID zone still pays the
+		// delivery fee, so its grand total is > 0 and it previews
+		// fine.)
+		if grand <= 0 {
+			fail("منتج في السلة غير متاح — أعد إضافة المنتجات")
+			return
+		}
 		resp.GrandTotal = &grand
 	}
 	writeJSON(w, http.StatusOK, resp)

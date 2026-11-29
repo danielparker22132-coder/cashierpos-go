@@ -595,6 +595,51 @@ func TestStorefront_Fix1_ZeroTotalAndPreviewStock(t *testing.T) {
 	}
 }
 
+// Fix-2 (review-2 R2-L1): the preview must mirror checkout — a
+// 100%-off cart on a FREE zone totals 0, which checkout refuses, so
+// the preview refuses it too (same generic 400, no price detail).
+// The same cart on a PAID zone still previews 200 with grand == fee.
+func TestStorefront_Fix2_ZeroTotalPreview(t *testing.T) {
+	e := newEnv(t, false)
+	ids := storefrontSeed(t, e)
+	sugar := strconv.FormatInt(ids["sugar"], 10)
+	storefrontOffer(t, e, "مجاني", "product_pct", "100", ids["sugar"])
+
+	// Free zone (ناجي حمادي, fee 0): 100%-off sugar -> grand 0 -> 400.
+	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+sugar+`,"qty":1}],"zone":"ناجي حمادي"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("preview 100%%-off free-zone: want 400, got %d body=%q", code, truncate(body, 300))
+	}
+	var perr struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &perr); err != nil {
+		t.Fatalf("preview 100%%-off free-zone decode: %v body=%q", err, truncate(body, 300))
+	}
+	if perr.OK || perr.Error != "منتج في السلة غير متاح — أعد إضافة المنتجات" {
+		t.Fatalf("preview 100%%-off free-zone error = %q, want the generic not-available message", perr.Error)
+	}
+	for _, leaked := range []string{`"grand_total"`, `"ok":true`} {
+		if strings.Contains(body, leaked) {
+			t.Fatalf("preview 100%%-off free-zone body leaks %q: %q", leaked, truncate(body, 300))
+		}
+	}
+
+	// Paid zone (قنا, fee 1500): same cart -> 200, grand == fee only.
+	code, body = storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+sugar+`,"qty":1}],"zone":"قنا"}`)
+	if code != http.StatusOK {
+		t.Fatalf("preview 100%%-off paid-zone: want 200, got %d body=%q", code, truncate(body, 300))
+	}
+	var p storefrontPreviewResp
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatalf("preview 100%%-off paid-zone decode: %v body=%q", err, truncate(body, 300))
+	}
+	if !p.OK || p.GrandTotal == nil || *p.GrandTotal != 1500 {
+		t.Fatalf("preview 100%%-off paid-zone grand = %v, want 1500 (full=%+v)", p.GrandTotal, p)
+	}
+}
+
 // (5) Promo-duration commit smoke check: the promo form still shows
 // the 1h/6h/12h/1d/2d/3d presets + the custom days/hours input.
 func TestStorefront_PromoDurationForm(t *testing.T) {
