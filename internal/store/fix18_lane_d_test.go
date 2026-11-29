@@ -53,7 +53,7 @@ func TestFix18PoisonedZonesExactMatchSucceedsAndHeals(t *testing.T) {
 	admin := testAdmin()
 
 	// (a) Poisoned DB + save [TestZone, OtherZone] succeeds …
-	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"ناجي حمادي","fee":0,"active":true}]`)
+	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"نجع حمادي","fee":0,"active":true}]`)
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: "TestZone", Fee: 950, Active: true},
 		{Name: "OtherZone", Fee: 500, Active: true},
@@ -66,10 +66,10 @@ func TestFix18PoisonedZonesExactMatchSucceedsAndHeals(t *testing.T) {
 	if fix18HasFoldDuplicate(names) {
 		t.Fatalf("stored zones after heal still fold-duplicate: %v", names)
 	}
-	want := map[string]bool{"TestZone": true, "OtherZone": true, "ناجي حمادي": true}
+	want := map[string]bool{"TestZone": true, "OtherZone": true, "نجع حمادي": true}
 	for _, n := range names {
 		if !want[n] {
-			t.Fatalf("stored zones after heal = %v, want TestZone/OtherZone/ناجي حمادي", names)
+			t.Fatalf("stored zones after heal = %v, want TestZone/OtherZone/نجع حمادي", names)
 		}
 	}
 	if len(names) != 3 {
@@ -102,7 +102,7 @@ func TestFix18PoisonedZonesOtherRawMatchAndBatchStillGuarded(t *testing.T) {
 
 	// The exemption applies to ANY raw stored name, not just the last
 	// one written: saving the other twin exactly succeeds too.
-	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"ناجي حمادي","fee":0,"active":true}]`)
+	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"نجع حمادي","fee":0,"active":true}]`)
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: "testzone", Fee: 500, Active: true},
 		{Name: "OtherZone", Fee: 500, Active: true},
@@ -115,7 +115,7 @@ func TestFix18PoisonedZonesOtherRawMatchAndBatchStillGuarded(t *testing.T) {
 
 	// Reversed injection: stored [testzone, TestZone] — pre-fix,
 	// re-saving "testzone" was refused (last-writer-wins kept "TestZone").
-	fix18PoisonZones(t, s, `[{"name":"testzone","fee":500,"active":true},{"name":"TestZone","fee":950,"active":true},{"name":"ناجي حمادي","fee":0,"active":true}]`)
+	fix18PoisonZones(t, s, `[{"name":"testzone","fee":500,"active":true},{"name":"TestZone","fee":950,"active":true},{"name":"نجع حمادي","fee":0,"active":true}]`)
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: "testzone", Fee: 500, Active: true},
 		{Name: "OtherZone", Fee: 500, Active: true},
@@ -125,7 +125,7 @@ func TestFix18PoisonedZonesOtherRawMatchAndBatchStillGuarded(t *testing.T) {
 
 	// A genuinely new case variant against a POISONED base is still
 	// refused: TESTZONE equals neither raw stored name.
-	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"ناجي حمادي","fee":0,"active":true}]`)
+	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"نجع حمادي","fee":0,"active":true}]`)
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: "TESTZONE", Fee: 950, Active: true},
 		{Name: "OtherZone", Fee: 500, Active: true},
@@ -150,7 +150,7 @@ func TestFix18PoisonedZonesRecoveryPathStillWorks(t *testing.T) {
 
 	// Review-18 recovery: saving a list omitting BOTH colliding names
 	// succeeds (whole-setting replace) and leaves a clean base.
-	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"ناجي حمادي","fee":0,"active":true}]`)
+	fix18PoisonZones(t, s, `[{"name":"TestZone","fee":950,"active":true},{"name":"testzone","fee":500,"active":true},{"name":"نجع حمادي","fee":0,"active":true}]`)
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: "OtherZone", Fee: 500, Active: true},
 	}); err != nil {

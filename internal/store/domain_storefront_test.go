@@ -44,7 +44,7 @@ func storefrontZones(t *testing.T, s *Store) {
 	t.Helper()
 	// Nag Hammadi free (seeded) + a paid zone + an inactive zone.
 	if err := s.SetSetting("delivery_zones",
-		`[{"name":"ناجي حمادي","fee":0,"active":true},{"name":"قنا","fee":1500,"active":true},{"name":"الأقصر","fee":2000,"active":false}]`); err != nil {
+		`[{"name":"نجع حمادي","fee":0,"active":true},{"name":"قنا","fee":1500,"active":true},{"name":"الأقصر","fee":2000,"active":false}]`); err != nil {
 		t.Fatalf("set zones: %v", err)
 	}
 }
@@ -52,7 +52,7 @@ func storefrontZones(t *testing.T, s *Store) {
 func storefrontOrderInput(pid int64, qty money.Qty) PublicOnlineOrderInput {
 	return PublicOnlineOrderInput{
 		CustomerName: "عميل المتجر", CustomerPhone: "01012345678",
-		DeliveryAddress: "شارع الجمهورية، ناجي حمادي", DeliveryZone: NagHammadiZone,
+		DeliveryAddress: "شارع الجمهورية، نجع حمادي", DeliveryZone: NagHammadiZone,
 		Items:         []OnlineOrderItem{{ProductID: pid, Qty: qty}},
 		PaymentMethod: "Cash", Notes: "اتصل قبل الوصول",
 	}
@@ -245,7 +245,7 @@ func TestStorefront_CreatePublicOnlineOrder_HappyPath(t *testing.T) {
 	if o.Status != OrderCreated || o.PaymentStatus != PayPending || o.PaymentMethod != "Cash" || o.CreatedBy != StorefrontCreatedBy {
 		t.Fatalf("order state wrong: %+v", o)
 	}
-	if o.DeliveryAddress != "شارع الجمهورية، ناجي حمادي" || o.Notes != "اتصل قبل الوصول" {
+	if o.DeliveryAddress != "شارع الجمهورية، نجع حمادي" || o.Notes != "اتصل قبل الوصول" {
 		t.Fatalf("address/notes wrong: %+v", o)
 	}
 	if len(o.Items) != 1 || o.Items[0].Name != "سكر" || o.Items[0].UnitPrice != 2000 || o.Items[0].Qty != 2000 {

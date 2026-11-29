@@ -171,7 +171,7 @@ func (s *Store) SetDarkMode(ctx context.Context, user *auth.User, on bool) error
 // --- Delivery zones (Z-01..Z-07) ---
 
 // DeliveryZone is one zone. Fee is stored in the JSON as integer CENTS
-// (Go money rule: all money is cents); "ناجي حمادي" is always fee 0.
+// (Go money rule: all money is cents); "نجع حمادي" is always fee 0.
 type DeliveryZone struct {
 	Name   string      `json:"name"`
 	Fee    money.Cents `json:"fee"` // cents
@@ -182,7 +182,7 @@ type DeliveryZone struct {
 func (z DeliveryZone) FeeEGP() money.Cents { return money.Cents(z.Fee) }
 
 // NagHammadiZone is the free home zone (USER RULE G5 — never fee 20).
-const NagHammadiZone = "ناجي حمادي"
+const NagHammadiZone = "نجع حمادي"
 
 // GetDeliveryZones parses the delivery_zones JSON setting.
 // Malformed JSON is treated as no zones (delivery stays closed, never open-to-all).
@@ -234,7 +234,7 @@ func (s *Store) ZoneFeeForAddress(address string) (fee money.Cents, ok bool) {
 }
 
 // SaveDeliveryZones persists zones (Manager/Admin only, audited).
-// The "ناجي حمادي" zone is always kept with fee 0 and active (G5):
+// The "نجع حمادي" zone is always kept with fee 0 and active (G5):
 // if present its fee is forced to 0; if absent it is added.
 func (s *Store) SaveDeliveryZones(ctx context.Context, user *auth.User, zones []DeliveryZone) error {
 	if err := rbac.Require(user.Role, rbac.PermManageZones); err != nil {

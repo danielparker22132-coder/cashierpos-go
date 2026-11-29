@@ -23,7 +23,7 @@ func TestSettingsStoreProfileAndLock(t *testing.T) {
 	if err := s.SaveStoreProfile(ctx, admin, StoreProfile{Name: "", Phone: "x"}); err == nil {
 		t.Fatal("empty store name should be refused")
 	}
-	if err := s.SaveStoreProfile(ctx, admin, StoreProfile{Name: "هايبر الفتح", Phone: "01000000000", Address: "ناجي حمادي"}); err != nil {
+	if err := s.SaveStoreProfile(ctx, admin, StoreProfile{Name: "هايبر الفتح", Phone: "01000000000", Address: "نجع حمادي"}); err != nil {
 		t.Fatalf("SaveStoreProfile: %v", err)
 	}
 	if p := s.GetStoreProfile(); p.Name != "هايبر الفتح" || p.Phone != "01000000000" {
@@ -61,12 +61,12 @@ func TestSettingsZonesNagHammadiFree(t *testing.T) {
 	ctx := context.Background()
 	admin := testAdmin()
 
-	// Seed has ناجي حمادي fee 0 active.
+	// Seed has نجع حمادي fee 0 active.
 	zones := s.GetDeliveryZones()
 	if len(zones) != 1 || zones[0].Name != NagHammadiZone || zones[0].Fee != 0 || !zones[0].Active {
 		t.Fatalf("seeded zones = %+v", zones)
 	}
-	// Saving ناجي حمادي with a fee of 20 EGP (2000 cents) must force it back to 0.
+	// Saving نجع حمادي with a fee of 20 EGP (2000 cents) must force it back to 0.
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{
 		{Name: NagHammadiZone, Fee: 2000, Active: true},
 		{Name: "بهجورة", Fee: 1500, Active: true},
@@ -76,10 +76,10 @@ func TestSettingsZonesNagHammadiFree(t *testing.T) {
 	zones = s.GetDeliveryZones()
 	for _, z := range zones {
 		if z.Name == NagHammadiZone && z.Fee != 0 {
-			t.Fatalf("ناجي حمادي fee = %d, must stay 0", z.Fee)
+			t.Fatalf("نجع حمادي fee = %d, must stay 0", z.Fee)
 		}
 	}
-	// Deleting ناجي حمادي from the list re-adds it (fee 0, active).
+	// Deleting نجع حمادي from the list re-adds it (fee 0, active).
 	if err := s.SaveDeliveryZones(ctx, admin, []DeliveryZone{{Name: "بهجورة", Fee: 1500, Active: true}}); err != nil {
 		t.Fatalf("SaveDeliveryZones without Nag Hammadi: %v", err)
 	}
@@ -88,15 +88,15 @@ func TestSettingsZonesNagHammadiFree(t *testing.T) {
 		if z.Name == NagHammadiZone {
 			found = true
 			if z.Fee != 0 || !z.Active {
-				t.Fatalf("re-added ناجي حمادي = %+v", z)
+				t.Fatalf("re-added نجع حمادي = %+v", z)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("ناجي حمادي must always be present after save")
+		t.Fatal("نجع حمادي must always be present after save")
 	}
 	// Fee lookup: substring match on an active zone; unknown address = closed.
-	fee, ok := s.ZoneFeeForAddress("شارع النيل، ناجي حمادي")
+	fee, ok := s.ZoneFeeForAddress("شارع النيل، نجع حمادي")
 	if !ok || fee != 0 {
 		t.Fatalf("fee for Nag Hammadi address = %d ok=%v, want 0/true", fee, ok)
 	}
@@ -119,7 +119,7 @@ func TestSettingsZonesNagHammadiFree(t *testing.T) {
 	if zones := s.GetDeliveryZones(); len(zones) != 0 {
 		t.Fatalf("malformed zones JSON should yield no zones, got %+v", zones)
 	}
-	if _, ok := s.ZoneFeeForAddress("ناجي حمادي"); ok {
+	if _, ok := s.ZoneFeeForAddress("نجع حمادي"); ok {
 		t.Fatal("malformed zones must close delivery")
 	}
 	// Cashier cannot save zones.

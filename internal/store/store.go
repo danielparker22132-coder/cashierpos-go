@@ -164,11 +164,11 @@ func (s *Store) seed() error {
 		defaults := map[string]string{
 			"store_name":                    "كاشير بلس",
 			"store_phone":                   "",
-			"store_address":                 "ناجي حمادي",
+			"store_address":                 "نجع حمادي",
 			"auto_lock_minutes":             "15",
 			"dark_mode":                     "0",
 			"invoice_number_high_water":     "0",
-			"delivery_zones":                `[{"name":"ناجي حمادي","fee":0,"active":true}]`,
+			"delivery_zones":                `[{"name":"نجع حمادي","fee":0,"active":true}]`,
 			"cloud_backup_enabled":          "0",
 			"cloud_backup_dir":              "",
 			"cloud_backup_time":             "03:00",

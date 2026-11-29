@@ -60,7 +60,7 @@ func storefrontSeed(t *testing.T, e *e2eEnv) map[string]int64 {
 		ids[r.key] = id
 	}
 	if err := e.store.SetSetting("delivery_zones",
-		`[{"name":"ناجي حمادي","fee":0,"active":true},{"name":"قنا","fee":1500,"active":true}]`); err != nil {
+		`[{"name":"نجع حمادي","fee":0,"active":true},{"name":"قنا","fee":1500,"active":true}]`); err != nil {
 		t.Fatalf("set zones: %v", err)
 	}
 	return ids
@@ -121,7 +121,7 @@ func storefrontCheckoutCart(tea, sugar int64) url.Values {
 		"name":     {"أحمد المتجر"},
 		"phone":    {"01012345678"},
 		"address":  {"شارع الجمهورية"},
-		"zone":     {"ناجي حمادي"},
+		"zone":     {"نجع حمادي"},
 		"item_id":  {strconv.FormatInt(tea, 10), strconv.FormatInt(sugar, 10)},
 		"item_qty": {"2", "1"},
 	}
@@ -158,7 +158,7 @@ func storefrontPreview(t *testing.T, e *e2eEnv, tea, sugar int64) storefrontPrev
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{
 		"items": []map[string]any{{"product_id": tea, "qty": 2}, {"product_id": sugar, "qty": 1}},
-		"zone":  "ناجي حمادي",
+		"zone":  "نجع حمادي",
 	})
 	resp, err := newClient(t, true).Post(e.base+"/api/store/cart-preview", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -232,7 +232,7 @@ func TestStorefront_NoLeaks(t *testing.T) {
 	// Preview JSON too (raw bytes, not a rendered page).
 	body, _ := json.Marshal(map[string]any{
 		"items": []map[string]any{{"product_id": ids["tea"], "qty": 2}},
-		"zone":  "ناجي حمادي",
+		"zone":  "نجع حمادي",
 	})
 	resp, err := anon.Post(e.base+"/api/store/cart-preview", "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -348,16 +348,16 @@ func TestStorefront_CheckoutTamper(t *testing.T) {
 		form url.Values
 	}{
 		{"over-qty", url.Values{
-			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"ناجي حمادي"},
+			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"item_id": {tea}, "item_qty": {"999"}}},
 		{"unknown-product", url.Values{
-			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"ناجي حمادي"},
+			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"item_id": {"999999"}, "item_qty": {"1"}}},
 		{"empty-name", url.Values{
-			"name": {""}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"ناجي حمادي"},
+			"name": {""}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"item_id": {tea, sugar}, "item_qty": {"2", "1"}}},
 		{"honeypot", url.Values{
-			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"ناجي حمادي"},
+			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"website": {"http://spam.example"},
 			"item_id": {tea, sugar}, "item_qty": {"2", "1"}}},
 	}
@@ -526,7 +526,7 @@ func TestStorefront_Fix1_ZeroTotalAndPreviewStock(t *testing.T) {
 	checkoutForm := func(itemID, qty string) url.Values {
 		return url.Values{
 			"name": {"أحمد المتجر"}, "phone": {"01012345678"},
-			"address": {"شارع الجمهورية"}, "zone": {"ناجي حمادي"},
+			"address": {"شارع الجمهورية"}, "zone": {"نجع حمادي"},
 			"item_id": {itemID}, "item_qty": {qty},
 		}
 	}
@@ -543,7 +543,7 @@ func TestStorefront_Fix1_ZeroTotalAndPreviewStock(t *testing.T) {
 	}
 	// Preview over-qty: 999 x tea (stock 10) -> 400, generic error,
 	// no stock quantity anywhere in the body.
-	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":999}],"zone":"ناجي حمادي"}`)
+	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":999}],"zone":"نجع حمادي"}`)
 	if code != http.StatusBadRequest {
 		t.Fatalf("preview qty 999: want 400, got %d body=%q", code, truncate(body, 300))
 	}
@@ -564,7 +564,7 @@ func TestStorefront_Fix1_ZeroTotalAndPreviewStock(t *testing.T) {
 	}
 	// Split over-qty (500 + 499 of a 10-stock product) is caught too:
 	// the check runs on merged lines.
-	code, body = storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":500},{"product_id":`+tea+`,"qty":499}],"zone":"ناجي حمادي"}`)
+	code, body = storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":500},{"product_id":`+tea+`,"qty":499}],"zone":"نجع حمادي"}`)
 	if code != http.StatusBadRequest {
 		t.Fatalf("preview split over-qty 500+499: want 400, got %d body=%q", code, truncate(body, 300))
 	}
@@ -605,8 +605,8 @@ func TestStorefront_Fix2_ZeroTotalPreview(t *testing.T) {
 	sugar := strconv.FormatInt(ids["sugar"], 10)
 	storefrontOffer(t, e, "مجاني", "product_pct", "100", ids["sugar"])
 
-	// Free zone (ناجي حمادي, fee 0): 100%-off sugar -> grand 0 -> 400.
-	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+sugar+`,"qty":1}],"zone":"ناجي حمادي"}`)
+	// Free zone (نجع حمادي, fee 0): 100%-off sugar -> grand 0 -> 400.
+	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+sugar+`,"qty":1}],"zone":"نجع حمادي"}`)
 	if code != http.StatusBadRequest {
 		t.Fatalf("preview 100%%-off free-zone: want 400, got %d body=%q", code, truncate(body, 300))
 	}

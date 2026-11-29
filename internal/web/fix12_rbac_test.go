@@ -113,7 +113,7 @@ func TestFix12_WarehouseZonesViewOnly(t *testing.T) {
 	}
 	// ... and on the zone create/edit/delete surface (manage_zones).
 	if code, _ := e.postForm(wh, "/settings/zones", url.Values{
-		"zone_name": {"ناجي حمادي"}, "zone_fee": {"0"}, "zone_active": {"1"},
+		"zone_name": {"نجع حمادي"}, "zone_fee": {"0"}, "zone_active": {"1"},
 	}); code != http.StatusForbidden {
 		t.Fatalf("warehouse POST /settings/zones (existing zone): want 403, got %d", code)
 	}
