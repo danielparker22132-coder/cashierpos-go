@@ -85,6 +85,7 @@ header a:hover{text-decoration:underline}
   font-variant-numeric:tabular-nums;font-weight:500;
 }
 .evidence-badge{color:var(--err-text);font-weight:600}
+.offer-duration-error{color:var(--err-text);font-weight:600}
 
 /* ---- Nav: quiet neutral links, one line at 1280px (nowrap + scroll
    fallback so no item is ever orphaned on a second line); the accent

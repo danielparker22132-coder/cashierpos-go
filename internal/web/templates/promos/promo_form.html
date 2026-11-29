@@ -26,7 +26,7 @@
   <label>يبدأ في <input type="datetime-local" name="start_at" value="{{if $o}}{{dateTimeLocal $o.StartAt}}{{end}}"></label>
   <label>ينتهي في <input type="datetime-local" name="end_at" value="{{if $o}}{{dateTimeLocal $o.EndAt}}{{end}}"></label>
   <label>مدة العرض <select class="offer-duration"><option value="">—</option><option value="1h">ساعة</option><option value="6h">6 ساعات</option><option value="12h">12 ساعة</option><option value="1d">يوم</option><option value="2d">يومين</option><option value="3d">3 أيام</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></label>
-  <label>مدة مخصصة <input type="number" class="offer-duration-custom" min="1" max="8760" step="1" placeholder="عدد"><select class="offer-duration-unit"><option value="d">أيام</option><option value="h">ساعات</option></select><span class="offer-duration-error" hidden></span></label>
+  <label>مدة مخصصة <input type="number" class="offer-duration-custom" placeholder="عدد"><select class="offer-duration-unit" aria-label="وحدة المدة"><option value="d">أيام</option><option value="h">ساعات</option></select><span class="offer-duration-error" hidden></span></label>
   <label><input type="checkbox" name="is_active" value="1" {{if $o}}{{if $o.IsActive}}checked{{end}}{{else}}checked{{end}}> مفعّل</label>
 
   <h2>الأهداف</h2>
@@ -204,6 +204,15 @@
     if (check.getFullYear() !== y || check.getMonth() !== m - 1 || check.getDate() !== d) {
       return null;
     }
+    if (dateTime.length > 1 && dateTime[1]) {
+      var timeParts = dateTime[1].split(":");
+      if (timeParts.length > 2) {
+        var ss = parseInt(timeParts[2], 10);
+        if (isNaN(ss) || ss < 0 || ss > 59) {
+          return null;
+        }
+      }
+    }
     if (!isHours) {
       return check;
     }
@@ -271,11 +280,12 @@
     var raw = String(customInput.value == null ? "" : customInput.value).trim();
     if (raw === "") {
       if (requireValue) {
-        showCustomError(msg);
+        hideCustomError();
+        clearComputed(endInput);
       }
       return;
     }
-    if (!/^\d+$/.test(raw)) {
+    if (!/^(?:\+)?\d+(?:\.0+)?$/.test(raw)) {
       showCustomError(msg);
       return;
     }
@@ -286,10 +296,10 @@
     }
     var isHours = customIsHours();
     var base = resolveBase(form, isHours);
+    hideCustomError();
     if (!base) {
       return;
     }
-    hideCustomError();
     sel.value = "";
     if (isHours) {
       endInput.value = fmtFull(endForHours(base, n));

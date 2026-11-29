@@ -85,6 +85,13 @@ type expiryScenario struct {
 	CustomUnit string `json:"customUnit"`
 	FireCustom bool   `json:"fireCustom"`
 	FireUnit   bool   `json:"fireUnit"`
+	// KeepEnd, when set, keeps the end input's value/computed flag
+	// and the custom error's state from the previous scenario
+	// instead of resetting them, so a test can drive sequential
+	// steps (fill then clear, invalid then corrected) in one page
+	// state. The start, custom number and unit still come from
+	// this scenario.
+	KeepEnd bool `json:"keepEnd,omitempty"`
 	// Row, when set, runs the scenario against that purchase-form row
 	// (row-scoped select + row-scoped from/to inputs). When nil the
 	// scenario runs against the single-form inputs (product, promo).
@@ -187,12 +194,14 @@ var out = scenarios.map(function (sc) {
     sel = sels[0];
   }
   fromInput.value = sc.from || '';
-  toInput.value = sc.to || '';
-  toInput.dataset = sc.toComputed ? { durationComputed: '1' } : {};
+  if (!sc.keepEnd) {
+    toInput.value = sc.to || '';
+    toInput.dataset = sc.toComputed ? { durationComputed: '1' } : {};
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+  }
   customInput.value = (sc.custom == null ? '' : sc.custom);
   unitSel.value = sc.customUnit || 'd';
-  errorEl.textContent = '';
-  errorEl.hidden = true;
   if (sc.fireInput) { toInput._fire('input'); }
   sel.value = sc.duration;
   if (sc.fireCustom) { customInput._fire('change'); }
@@ -568,6 +577,31 @@ func TestExpiryRules_PromoDurationDaysHours(t *testing.T) {
 		}
 	}
 
+	// Fix round R2-L1: an invalid seconds component in the start
+	// leaves the end alone on every preset path (hour, day, month —
+	// they share resolveBase); a valid seconds value still applies
+	// and is dropped, like the minutes before it.
+	scs = []expiryScenario{
+		{Duration: "6h", From: "2026-01-15T10:30:99", FromSel: fromSel, ToSel: toSel},
+		{Duration: "1d", From: "2026-01-15T10:30:60", FromSel: fromSel, ToSel: toSel},
+		{Duration: "1m", From: "2026-01-15T10:30:ab", FromSel: fromSel, ToSel: toSel},
+		{Duration: "6h", From: "2026-01-15T10:30:30", FromSel: fromSel, ToSel: toSel},
+		{Duration: "1d", From: "2026-01-15T10:30:45", FromSel: fromSel, ToSel: toSel},
+	}
+	results = expiryRunJS(t, script, scs)
+	for i := 0; i < 3; i++ {
+		if results[i].To != "" || results[i].From != scs[i].From {
+			t.Fatalf("preset %q with bad-seconds start %q: got from=%q to=%q, want from unchanged to empty",
+				scs[i].Duration, scs[i].From, results[i].From, results[i].To)
+		}
+	}
+	if results[3].To != "2026-01-15T16:30" {
+		t.Fatalf("preset 6h from 10:30:30: got to=%q, want 2026-01-15T16:30", results[3].To)
+	}
+	if results[4].To != "2026-01-16T23:59" {
+		t.Fatalf("preset 1d from 10:30:45: got to=%q, want 2026-01-16T23:59", results[4].To)
+	}
+
 	// Empty start: day picks fill today 00:00 (existing rule);
 	// hour picks fill now (current time, minute precision).
 	today := time.Now()
@@ -594,8 +628,10 @@ func TestExpiryRules_PromoDurationDaysHours(t *testing.T) {
 }
 
 // promoCustomErrorMsg is the exact Arabic refusal shown for an
-// invalid custom duration (empty, zero, negative, non-integer, or
-// over the bound: 365 days / 8760 hours).
+// invalid custom duration (zero, negative, non-integer, or over
+// the bound: 365 days / 8760 hours). An empty custom field is not
+// an error: clearing it hides the message and clears a computed
+// end, like picking preset "—" (fix round R1-L1).
 const promoCustomErrorMsg = "أدخل عددًا صحيحًا موجبًا بحد أقصى 365 يومًا أو 8760 ساعة"
 
 func TestExpiryRules_PromoCustomDuration(t *testing.T) {
@@ -620,20 +656,55 @@ func TestExpiryRules_PromoCustomDuration(t *testing.T) {
 	if strings.Contains(script, "//") {
 		t.Fatalf("promo duration script contains a // comment marker")
 	}
+	// Fix round R1-L4: the custom number input carries no min/max/
+	// step, so native constraint validation can never pre-empt the
+	// Arabic message with a generic browser bubble; R1-L6: the unit
+	// select has an Arabic label.
+	tagStart := strings.Index(body, `<input type="number" class="offer-duration-custom"`)
+	if tagStart < 0 {
+		t.Fatalf("promo form lacks the custom duration input tag")
+	}
+	tagEnd := strings.Index(body[tagStart:], ">")
+	if tagEnd < 0 {
+		t.Fatalf("custom duration input tag is unterminated")
+	}
+	customTag := body[tagStart : tagStart+tagEnd]
+	for _, attr := range []string{`min=`, `max=`, `step=`} {
+		if strings.Contains(customTag, attr) {
+			t.Fatalf("custom duration input still carries %q: %q", attr, customTag)
+		}
+	}
+	if !strings.Contains(body, `<select class="offer-duration-unit" aria-label="وحدة المدة">`) {
+		t.Fatalf("unit select lacks aria-label=\"وحدة المدة\"")
+	}
+	// Fix round R1-L5: the refusal has a calm red rule in style.css,
+	// in the app's existing error-red tone.
+	code, css := e.get(admin, "/static/style.css")
+	if code != http.StatusOK {
+		t.Fatalf("GET /static/style.css: status = %d, want 200", code)
+	}
+	if !strings.Contains(css, ".offer-duration-error{color:var(--err-text);font-weight:600}") {
+		t.Fatalf("style.css lacks the .offer-duration-error rule in the app error-red tone")
+	}
 	fromSel := `input[name="start_at"]`
 	toSel := `input[name="end_at"]`
 	from := "2026-01-15T10:30"
 
 	// Valid custom fills: days end 23:59, hours exact to the minute.
 	// The last case fires the unit select's change, not the number's.
+	// Fix round R1-L3: "+5" and "5.0" are the positive integers they
+	// denote, so they fill like "5".
 	scs := []expiryScenario{
 		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
 		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "3", CustomUnit: "h", FireCustom: true},
 		{Duration: "", From: "2026-01-15T18:00", FromSel: fromSel, ToSel: toSel, Custom: "12", CustomUnit: "h", FireCustom: true},
 		{Duration: "", From: "2026-01-31T22:00", FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "h", FireCustom: true},
 		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "4", CustomUnit: "h", FireUnit: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "+5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5.0", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "+3", CustomUnit: "h", FireCustom: true},
 	}
-	wantTos := []string{"2026-01-20T23:59", "2026-01-15T13:30", "2026-01-16T06:00", "2026-02-01T03:00", "2026-01-15T14:30"}
+	wantTos := []string{"2026-01-20T23:59", "2026-01-15T13:30", "2026-01-16T06:00", "2026-02-01T03:00", "2026-01-15T14:30", "2026-01-20T23:59", "2026-01-20T23:59", "2026-01-15T13:30"}
 	results := expiryRunJS(t, script, scs)
 	for i, wantTo := range wantTos {
 		got := results[i]
@@ -678,10 +749,14 @@ func TestExpiryRules_PromoCustomDuration(t *testing.T) {
 	}
 
 	// Invalid custom input refuses: end, start and preset untouched,
-	// and the Arabic message is shown.
+	// and the Arabic message is shown. Fix round R1-L3: "1e3" and
+	// Arabic-Indic digits are still refused (only "+N" and "N.0"
+	// forms were accepted); empty is not in this list any more —
+	// clearing the field is not an error (R1-L1, asserted below).
 	invalid := []struct{ custom, unit string }{
-		{"0", "d"}, {"-3", "d"}, {"", "d"}, {"2.5", "d"},
+		{"0", "d"}, {"-3", "d"}, {"2.5", "d"},
 		{"400", "d"}, {"9000", "h"}, {"abc", "h"}, {"1.5", "h"},
+		{"1e3", "h"}, {"٥", "d"},
 	}
 	scs = nil
 	for _, inv := range invalid {
@@ -695,6 +770,39 @@ func TestExpiryRules_PromoCustomDuration(t *testing.T) {
 			t.Fatalf("invalid custom %q %s: got to=%q from=%q sel=%q err=%q errHidden=%v, want end/from/preset untouched + %q shown",
 				inv.custom, inv.unit, got.To, got.From, got.Sel, got.CustomError, got.CustomErrorHidden, promoCustomErrorMsg)
 		}
+	}
+
+	// Clearing the custom field is not an error (R1-L1): no message,
+	// end/start/preset untouched.
+	scs = []expiryScenario{
+		{Duration: "7", From: from, FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: "", CustomUnit: "d", FireCustom: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if got := results[0]; got.To != "2026-03-01T10:00" || got.From != from || got.Sel != "7" ||
+		got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("cleared custom: got to=%q from=%q sel=%q err=%q errHidden=%v, want end/from/preset untouched + no error",
+			got.To, got.From, got.Sel, got.CustomError, got.CustomErrorHidden)
+	}
+
+	// Fix round R2-L1: an invalid seconds component in the start
+	// leaves the end alone (same as any other garbage start) on the
+	// custom path too, silently; a valid seconds value still applies.
+	scs = []expiryScenario{
+		{Duration: "", From: "2026-01-15T10:30:99", FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: "2026-01-15T10:30:60", FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: "2026-01-15T10:30:ab", FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: "2026-01-15T10:30:30", FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	for i := 0; i < 3; i++ {
+		got := results[i]
+		if got.To != "2026-03-01T10:00" || got.CustomError != "" || !got.CustomErrorHidden {
+			t.Fatalf("custom with bad-seconds start %q: got to=%q err=%q errHidden=%v, want end untouched + silent (no error)",
+				scs[i].From, got.To, got.CustomError, got.CustomErrorHidden)
+		}
+	}
+	if results[3].To != "2026-01-20T23:59" || !results[3].ToComputed {
+		t.Fatalf("custom 5d from 10:30:30: got to=%q computed=%v, want 2026-01-20T23:59 computed=true", results[3].To, results[3].ToComputed)
 	}
 
 	// Empty start with a custom pick: days fill today 00:00,
@@ -719,6 +827,74 @@ func TestExpiryRules_PromoCustomDuration(t *testing.T) {
 	}
 	if results[1].To != gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04") {
 		t.Fatalf("custom empty-start 6h: got to=%q, want from+6h = %q", results[1].To, gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04"))
+	}
+}
+
+// Fix round R1-L1/R1-L2: sequential custom-duration behaviour the
+// per-scenario harness cannot see (it resets the end and the error
+// between scenarios). KeepEnd carries the end/error state across
+// steps of one page state.
+func TestExpiryRules_PromoCustomDurationSequential(t *testing.T) {
+	e, admin, _, _ := fix25BEnv(t)
+	code, body := e.get(admin, "/promotions/new")
+	if code != http.StatusOK {
+		t.Fatalf("GET /promotions/new: status = %d, want 200", code)
+	}
+	script := expiryExtractScript(t, body, "offer-duration")
+	if strings.Contains(script, "//") {
+		t.Fatalf("promo duration script contains a // comment marker")
+	}
+	fromSel := `input[name="start_at"]`
+	toSel := `input[name="end_at"]`
+	from := "2026-01-15T10:30"
+
+	// R1-L1: fill custom 5d, then clear the field — the error stays
+	// hidden and the computed end is cleared, like picking "—".
+	scs := []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results := expiryRunJS(t, script, scs)
+	if results[0].To != "2026-01-20T23:59" || !results[0].ToComputed || results[0].CustomError != "" || !results[0].CustomErrorHidden {
+		t.Fatalf("L1 setup fill: got to=%q computed=%v err=%q errHidden=%v, want 2026-01-20T23:59 computed=true no error",
+			results[0].To, results[0].ToComputed, results[0].CustomError, results[0].CustomErrorHidden)
+	}
+	if got := results[1]; got.To != "" || got.ToComputed || got.CustomError != "" || !got.CustomErrorHidden || got.Custom != "" {
+		t.Fatalf("L1 clear-after-fill: got to=%q computed=%v err=%q errHidden=%v custom=%q, want end cleared + no error",
+			got.To, got.ToComputed, got.CustomError, got.CustomErrorHidden, got.Custom)
+	}
+
+	// R1-L1, manual end: fill, hand-edit the end (un-marks it
+	// computed), then clear the field — the edited end survives.
+	scs = []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, FireInput: true, KeepEnd: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[1].To != "2026-01-20T23:59" || results[1].ToComputed {
+		t.Fatalf("L1 manual-edit step: got to=%q computed=%v, want the filled 2026-01-20T23:59 kept but un-marked", results[1].To, results[1].ToComputed)
+	}
+	if got := results[2]; got.To != "2026-01-20T23:59" || got.ToComputed || got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("L1 clear-after-manual-edit: got to=%q computed=%v err=%q errHidden=%v, want the edited end kept + no error",
+			got.To, got.ToComputed, got.CustomError, got.CustomErrorHidden)
+	}
+
+	// R1-L2: invalid number with a garbage start shows the refusal;
+	// correcting the number hides it even though the start still
+	// cannot apply — the end stays untouched throughout.
+	scs = []expiryScenario{
+		{Duration: "", From: "garbage", FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: "0", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: "garbage", FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true, KeepEnd: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if got := results[0]; got.To != "2026-03-01T10:00" || got.CustomError != promoCustomErrorMsg || got.CustomErrorHidden {
+		t.Fatalf("L2 setup invalid: got to=%q err=%q errHidden=%v, want end untouched + %q shown",
+			got.To, got.CustomError, got.CustomErrorHidden, promoCustomErrorMsg)
+	}
+	if got := results[1]; got.To != "2026-03-01T10:00" || got.From != "garbage" || got.CustomError != "" || !got.CustomErrorHidden {
+		t.Fatalf("L2 corrected number with garbage start: got to=%q from=%q err=%q errHidden=%v, want end untouched + stale error hidden",
+			got.To, got.From, got.CustomError, got.CustomErrorHidden)
 	}
 }
 
