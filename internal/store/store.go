@@ -162,7 +162,7 @@ func (s *Store) seed() error {
 			}
 		}
 		defaults := map[string]string{
-			"store_name":                    "كاشير بلس",
+			"store_name":                    "هايبر الأمانة",
 			"store_phone":                   "",
 			"store_address":                 "نجع حمادي",
 			"auto_lock_minutes":             "15",

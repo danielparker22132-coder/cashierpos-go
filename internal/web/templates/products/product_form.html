@@ -14,6 +14,7 @@
   <label>سعر القطاعي (ج.م) * <input name="retail_price" required value="{{if $p}}{{index $.Data "retail_price"}}{{end}}"></label>
   <label>الكمية <input name="quantity" value="{{if $p}}{{qty $p.Quantity}}{{else}}0{{end}}"></label>
   <label>الحد الأدنى للكمية <input name="min_quantity" value="{{if $p}}{{qty $p.MinQuantity}}{{else}}5{{end}}"></label>
+  <label>رابط صورة المنتج (اختياري) <input name="image_url" type="url" value="{{if $p}}{{$p.ImageURL}}{{end}}" placeholder="https://… — فارغ = بلا صورة"></label>
   <label>الوحدة <input name="unit" value="{{if $p}}{{$p.Unit}}{{else}}قطعة{{end}}"></label>
   <label>الصلاحية من <input type="date" name="expiry_from"></label>
   <label>تاريخ الصلاحية <input type="date" name="expiry_date" value="{{if $p}}{{$p.ExpiryDate}}{{end}}"></label>

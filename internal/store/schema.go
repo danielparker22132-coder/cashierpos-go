@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS Products (
 	ScaleEnabled INTEGER DEFAULT 0,
 	ScalePrefixOverride TEXT,
 	IsActive INTEGER DEFAULT 1,
+	ImageURL TEXT DEFAULT '',
 	CreatedDate TEXT
 );
 CREATE TABLE IF NOT EXISTS Customers (
@@ -544,6 +545,9 @@ CREATE TABLE IF NOT EXISTS OnlineOrders (
 	PaymentStatus TEXT NOT NULL DEFAULT 'PENDING',
 	PaymentMethod TEXT DEFAULT '',
 	EvidenceRef TEXT DEFAULT '',
+	EvidenceAmount INTEGER NOT NULL DEFAULT 0,
+	EvidenceReference TEXT DEFAULT '',
+	GuestToken TEXT DEFAULT '',
 	Notes TEXT DEFAULT '',
 	DeliveryAddress TEXT DEFAULT '',
 	DeliveryZone TEXT DEFAULT '',
@@ -601,6 +605,16 @@ func (s *Store) migrate() error {
 	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryAddress TEXT DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryZone TEXT DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryFee INTEGER NOT NULL DEFAULT 0`)
+	// Lane B (storefront rebuild): guest tracking token + payment
+	// evidence amount/reference on OnlineOrders, and the optional
+	// product image URL on Products. Same additive-ALTER pattern
+	// (errors ignored when the column already exists). Products
+	// takes part in NO FK rebuild (ensurePurchaseFKs covers only
+	// PurchaseInvoices / ProductBatches), so no rebuild list changes.
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN GuestToken TEXT DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN EvidenceAmount INTEGER NOT NULL DEFAULT 0`)
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN EvidenceReference TEXT DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE Products ADD COLUMN ImageURL TEXT DEFAULT ''`)
 	// FIX-2 L1: structural CashBox classification (see the CashBox DDL).
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN AutoKind TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN RefInvoiceID INTEGER NOT NULL DEFAULT 0`)

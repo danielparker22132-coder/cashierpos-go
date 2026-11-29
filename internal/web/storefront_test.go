@@ -353,14 +353,14 @@ func TestStorefront_CheckoutTamper(t *testing.T) {
 		{"unknown-product", url.Values{
 			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"item_id": {"999999"}, "item_qty": {"1"}}},
-		{"empty-name", url.Values{
-			"name": {""}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
-			"item_id": {tea, sugar}, "item_qty": {"2", "1"}}},
 		{"honeypot", url.Values{
 			"name": {"أحمد"}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
 			"website": {"http://spam.example"},
 			"item_id": {tea, sugar}, "item_qty": {"2", "1"}}},
 	}
+	// Lane B (D4): the customer name is OPTIONAL now — the old
+	// "empty-name" refusal case is gone; acceptance is checked
+	// explicitly below (empty name → 303, order created).
 	for _, tc := range refusals {
 		t.Run(tc.name, func(t *testing.T) {
 			st, loc := storefrontCheckout(t, e, tc.form)
@@ -371,6 +371,18 @@ func TestStorefront_CheckoutTamper(t *testing.T) {
 				t.Fatalf("%s: order count = %d, want 1 (no order created)", tc.name, n)
 			}
 		})
+	}
+
+	// Lane B (D4): empty name is ACCEPTED now — 303, order created,
+	// and the staff /orders display tolerates the empty name.
+	st, loc = storefrontCheckout(t, e, url.Values{
+		"name": {""}, "phone": {"01012345678"}, "address": {"شارع"}, "zone": {"نجع حمادي"},
+		"item_id": {tea, sugar}, "item_qty": {"2", "1"}})
+	if st != http.StatusSeeOther {
+		t.Fatalf("empty-name checkout: want 303, got %d (Location %q)", st, loc)
+	}
+	if n := storefrontOrderCount(t, e); n != 2 {
+		t.Fatalf("empty-name checkout: order count = %d, want 2", n)
 	}
 }
 

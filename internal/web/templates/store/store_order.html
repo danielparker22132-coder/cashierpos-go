@@ -1,10 +1,43 @@
 {{template "store-top" .}}
-{{if .Data.Order}}<h1>تم استلام طلبك</h1>
-<p>رقم الطلب: <span class="num">{{.Data.Order.ID}}</span></p>
-<p>الحالة: {{.Data.StatusAr}}</p>
-<p>الاسم: {{.Data.Order.CustomerName}}</p>
-<p>الهاتف: <span class="num" dir="ltr">{{.Data.Order.CustomerPhone}}</span></p>
-<p>عنوان التوصيل: {{.Data.Order.DeliveryAddress}} ({{.Data.Order.DeliveryZone}})</p>
+{{if .Data.Order}}<h1>تم استلام طلبك بنجاح</h1>
+<div class="store-panel" data-order-id="{{.Data.Order.ID}}" data-payment-method="{{.Data.Order.PaymentMethod}}">
+  <p>رقم الطلب: <span class="num" id="order-number">{{.Data.Order.ID}}</span> <button type="button" class="store-btn store-btn-small" data-copy-text="{{.Data.Order.ID}}" data-copy-label="رقم الطلب">نسخ رقم الطلب</button></p>
+  <div id="guest-token-panel"{{if not .Data.GuestToken}} hidden{{end}}>
+    <p>احتفظ برمز التتبع ده — بيه تقدر تعرف حالة طلبك من غير حساب:</p>
+    <p>رمز التتبع: <code class="store-token num" id="guest-token" dir="ltr">{{.Data.GuestToken}}</code> <button type="button" class="store-btn store-btn-small" id="copy-token-btn">نسخ الرمز</button></p>
+  </div>
+  {{if .Data.GuestToken}}<script>window.STORE_ORDER_TOKEN = "{{.Data.GuestToken}}";</script>{{end}}
+  <p>الحالة: {{.Data.StatusAr}}</p>
+  {{if .Data.Order.CustomerName}}<p>الاسم: {{.Data.Order.CustomerName}}</p>{{end}}
+  <p>الهاتف: <span class="num" dir="ltr">{{.Data.Order.CustomerPhone}}</span></p>
+  <p>عنوان التوصيل: {{.Data.Order.DeliveryAddress}} ({{.Data.Order.DeliveryZone}})</p>
+</div>
+<div id="receipt-upload-panel" data-evidence-missing="{{.Data.EvidenceMissing}}" data-evidence-ok="{{if and (ne .Data.Order.PaymentMethod "Cash") (not .Data.EvidenceMissing)}}true{{else}}false{{end}}"{{if and (not .Data.EvidenceMissing) (eq .Data.Order.PaymentMethod "Cash")}} hidden{{end}}>
+  <div class="store-panel">
+    <h2>إيصال التحويل</h2>
+    <p class="store-note">أرفق صورة إيصال التحويل لتأكيد طلبك — لن يتم تأكيد طلبك حتى ينجح الرفع.</p>
+    <div id="receipt-failed" class="store-alert err" role="alert"{{if not .Data.EvidenceMissing}} hidden{{end}}>
+      <p>تم إنشاء طلبك، لكن رفع إيصال التحويل فشل.</p>
+      <p>رقم الطلب: <span class="num">{{.Data.Order.ID}}</span> — لم يصل الإيصال إلى المتجر بعد، فلن يتم تأكيد طلبك حتى ينجح الرفع.</p>
+    </div>
+    <p class="store-alert ok" id="receipt-ok" role="status"{{if or .Data.EvidenceMissing (eq .Data.Order.PaymentMethod "Cash")}} hidden{{end}}>تم استلام إيصال التحويل وهو الآن قيد المراجعة والاعتماد من قبل إدارة المتجر.</p>
+    <form id="receipt-upload-form" class="store-form"{{if and (not .Data.EvidenceMissing) (ne .Data.Order.PaymentMethod "Cash")}} hidden{{end}}>
+      <label>صورة إيصال التحويل (JPG / PNG / PDF)
+        <input type="file" id="confirm-receipt-file" accept=".jpg,.jpeg,.png,.pdf">
+      </label>
+      <img id="confirm-receipt-preview" class="store-receipt-preview" alt="معاينة الإيصال" hidden>
+      <label>مبلغ التحويل (ج.م) — مطلوب
+        <input type="number" id="confirm-amount" min="0" step="0.01" inputmode="decimal">
+      </label>
+      <label>رقم مرجع التحويل — مطلوب
+        <input type="text" id="confirm-ref" dir="ltr" placeholder="مثال: 123456789">
+      </label>
+      <button type="submit" class="store-btn store-btn-primary">رفع الإيصال</button>
+      <button type="button" class="store-btn" id="receipt-retry" hidden>إعادة محاولة رفع الإيصال</button>
+    </form>
+    <p class="store-note">ليس لديك إيصال تحويل؟ تواصل مع المتجر واذكر رقم الطلب <span class="num">{{.Data.Order.ID}}</span>.</p>
+  </div>
+</div>
 <div class="store-table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead>
@@ -19,8 +52,12 @@
   <div class="row"><span>رسوم التوصيل ({{.Data.Order.DeliveryZone}})</span><span class="num">{{if eq .Data.Order.DeliveryFee 0}}مجاني{{else}}{{egp .Data.Order.DeliveryFee}}{{end}}</span></div>
   <div class="row grand"><span>الإجمالي</span><span class="num">{{egp .Data.Order.Total}}</span></div>
 </div>
-<p>طريقة الدفع: الدفع عند الاستلام (كاش).</p>
-<p><a href="/">عودة إلى المتجر</a></p>
+<p>طريقة الدفع: {{if eq .Data.Order.PaymentMethod "Cash"}}الدفع نقداً عند الاستلام{{else if eq .Data.Order.PaymentMethod "InstaPay"}}تحويل لحظي عبر انستاباي (InstaPay){{else if eq .Data.Order.PaymentMethod "VodafoneCash"}}فودافون كاش / محافظ المحمول الإلكترونية{{else}}{{.Data.Order.PaymentMethod}}{{end}}.</p>
+<p class="store-note">وسيتحقق الموظفون من التحويل، وسيتواصلون معك على رقم هاتفك المسجّل.</p>
+<div class="store-actions">
+  <a class="store-btn store-btn-primary" href="/#track" id="track-order-btn">تتبع طلبك</a>
+  <a class="store-btn" href="/">العودة إلى المتجر</a>
+</div>
 {{if .Data.Fresh}}<script>
 (function(){ try { localStorage.removeItem("cashierpos_cart"); } catch (e) {} })();
 </script>{{end}}

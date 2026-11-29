@@ -1,62 +1,105 @@
-{{/* Store chrome (Lane A): the public storefront's own header/nav/footer.
+{{/* Store chrome (Lane A rebuild): the public storefront's own header/nav/footer.
    Separate from chrome-top/chrome-bottom on purpose — store pages must
    never render staff nav, staff bells, the 5 s bell poll, the auto-lock
-   heartbeat, or the beforeunload exit-confirm. Shares /static/style.css
-   (theme + centred-field rule) and the .form/.btn/.card/.alert classes. */}}
+   heartbeat, or the beforeunload exit-confirm. No staff link anywhere:
+   the public store has no path to /login or /hub (RECON §3). */}}
 {{define "store-top"}}<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="سوبر ماركت أونلاين بمخزون حقيقي وأسعار معتمدة. تسوق طلبات بيتك وادفع عند الاستلام أو انستاباي.">
 <title>{{.Title}} — {{.StoreName}}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
-<style>
-/* Storefront-local styles: calm, mobile-first, no emoji. */
-.store-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:12px 0}
-.store-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px}
-.store-card h3{margin:0;font-size:16px}
-.store-card h3 a{color:var(--text)}
-.store-cat{color:var(--muted);font-size:13px}
-.store-price{font-size:20px;font-weight:600;color:var(--accent)}
-.store-old-price{color:var(--muted);text-decoration:line-through;font-size:14px}
-.store-offer{display:inline-block;font-size:12px;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:2px 8px}
-.store-chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.store-chips a{border:1px solid var(--border);border-radius:999px;padding:6px 12px;color:var(--text);background:var(--surface)}
-.store-chips a.active{border-color:var(--accent);color:var(--accent);font-weight:600}
-.store-contact{color:var(--muted);font-size:13px}
-.store-totals{max-width:480px;margin:12px 0}
-.store-table-wrap{overflow-x:auto}
-.store-totals .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
-.store-totals .row.grand{font-weight:700;font-size:18px}
-.store-empty{color:var(--muted);text-align:center;padding:24px 0}
-.store-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.qty-input{width:90px}
-.store-detail{max-width:640px}
-@media (max-width:640px){
-  main{padding:12px}
-  table th,table td{padding:6px 4px;font-size:14px}
-  .store-cart-wrap .col-unit{display:none}
-}
-</style>
+<link rel="stylesheet" href="/static/store.css">
 </head>
-<body{{if .DarkMode}} class="dark"{{end}}>
-<header class="topbar">
-  <div class="brand">{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}كاشير بلس{{end}}</div>
-  {{if or .Data.Profile.Address .Data.Profile.Phone}}<div class="store-contact">{{if .Data.Profile.Address}}{{.Data.Profile.Address}}{{end}}{{if and .Data.Profile.Address .Data.Profile.Phone}} — {{end}}{{if .Data.Profile.Phone}}{{.Data.Profile.Phone}}{{end}}</div>{{end}}
+<body class="store-page">
+<header class="store-header">
+  <div class="store-container store-header-inner">
+    <a class="store-brand" href="/"><span class="store-brand-mark">أ</span><span>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} · نجع حمادي</span></a>
+    <form class="store-search" id="store-search-form" role="search" action="/" method="get">
+      <input type="search" id="store-search" name="search" placeholder="ابحث عن منتج" aria-label="ابحث عن منتج" autocomplete="off">
+      <button type="submit" aria-label="بحث">بحث</button>
+    </form>
+    <button type="button" class="store-cart-btn" id="cart-open-btn" aria-label="عربة التسوق">عربة التسوق <span class="store-cart-count" id="cart-badge" hidden>0</span></button>
+  </div>
 </header>
-{{if .Error}}<div class="alert err" role="alert">{{.Error}}</div>{{end}}
-{{if .Notice}}<div class="alert ok" role="status">{{.Notice}}</div>{{end}}
-<nav class="mainnav" aria-label="التنقل الرئيسي">
-  <a href="/"{{if eq .Data.ActiveNav "home"}} class="active"{{end}}>الرئيسية</a>
-  <a href="/cart"{{if eq .Data.ActiveNav "cart"}} class="active"{{end}}>السلة <span class="count num" id="cart-badge" hidden>0</span></a>
-  <a href="/login">دخول الموظفين</a>
-</nav>
+{{if .Error}}<div class="store-container"><div class="store-alert err" role="alert">{{.Error}}</div></div>{{end}}
+{{if .Notice}}<div class="store-container"><div class="store-alert ok" role="status">{{.Notice}}</div></div>{{end}}
 <main>
 {{end}}
 
 {{define "store-bottom"}}
 </main>
-<footer>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}كاشير بلس{{end}}{{if .Data.Profile.Address}} — {{.Data.Profile.Address}}{{end}}{{if .Data.Profile.Phone}} — {{.Data.Profile.Phone}}{{end}} · <a href="/login">دخول الموظفين</a></footer>
+<footer class="store-footer">
+  <div class="store-container store-footer-inner">
+    <div class="store-footer-tracker" id="footer-track">
+      <h2>تتبع طلبك</h2>
+      <p>أدخل رقم الطلب ورمز التتبع الذي ظهر لك بعد تأكيد الطلب<span id="footer-last-order"></span></p>
+      <form class="store-footer-form" id="footer-track-form">
+        <input type="text" id="footer-track-order" inputmode="numeric" dir="ltr" placeholder="رقم الطلب" aria-label="رقم الطلب" autocomplete="off">
+        <input type="text" id="footer-track-token" dir="ltr" placeholder="رمز التتبع" aria-label="رمز التتبع" autocomplete="off">
+        <button type="submit" class="store-btn store-btn-primary">تتبع الطلب</button>
+      </form>
+      <p class="store-note" style="color:#d8d0c2;margin-top:8px">فقدت رمز التتبع؟ افتح <a href="/#track" style="color:#fff">صفحة التتبع</a> — يمكنك البحث برقم هاتفك ورقم الطلب.</p>
+      <p id="footer-track-result" class="store-note" style="color:#fff" aria-live="polite"></p>
+    </div>
+    <div class="store-footer-grid">
+      <div>
+        <h3>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</h3>
+        <p>متجر إلكتروني بمخزون حقيقي وأسعار معتمدة — بقالة وألبان ومخبوزات من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} في نجع حمادي</p>
+      </div>
+      <div>
+        <h3>طرق الدفع المعتمدة</h3>
+        <ul>
+          <li>الدفع نقداً عند الاستلام</li>
+          <li>انستاباي اللحظي</li>
+          <li>فودافون كاش والمحافظ الذكية</li>
+        </ul>
+      </div>
+      <div>
+        <h3>خدمة العملاء والدعم</h3>
+        <ul>
+          <li>التوصيل حسب المناطق المفعلة من المدير</li>
+          <li>التوصيل مجاني في نجع حمادي</li>
+          <li>تواصل معنا لأي استفسار</li>
+        </ul>
+      </div>
+    </div>
+    <nav class="store-policy-strip" aria-label="سياسات المتجر">
+      <a href="/returns.html">سياسة الإرجاع والاستبدال</a>
+      <a href="/privacy.html">سياسة الخصوصية</a>
+      <a href="/terms.html">الشروط والأحكام</a>
+      <a href="/delivery.html">سياسة التوصيل</a>
+    </nav>
+    <div class="store-footer-bottom">© 2026 {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} — جميع الحقوق محفوظة</div>
+  </div>
+</footer>
+<div id="store-drawer-root" hidden>
+  <div class="store-overlay" id="cart-overlay"></div>
+  <aside class="store-drawer" role="dialog" aria-label="عربة التسوق">
+    <div class="store-drawer-header">
+      <h2>عربة التسوق الخاصة بك</h2>
+      <button type="button" class="store-drawer-close" id="cart-close-btn">إغلاق</button>
+    </div>
+    <div class="store-drawer-body" id="cart-drawer-body"></div>
+    <div class="store-drawer-footer" id="cart-drawer-footer"></div>
+  </aside>
+</div>
+<div class="store-modal" id="quick-view-modal" hidden>
+  <div class="store-modal-card" role="dialog" aria-label="تفاصيل المنتج">
+    <div class="store-modal-header">
+      <h2>تفاصيل المنتج</h2>
+      <button type="button" class="store-btn store-btn-small" id="quick-view-close">إغلاق</button>
+    </div>
+    <div class="store-modal-body" id="quick-view-body"></div>
+  </div>
+</div>
+<div class="store-toasts" id="store-toasts" aria-live="polite"></div>
+<button type="button" class="store-top-btn" id="back-to-top" hidden>العودة إلى الأعلى</button>
 <script src="/static/store.js" defer></script>
 </body>
 </html>

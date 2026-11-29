@@ -86,6 +86,9 @@ type OnlineOrder struct {
 	PaymentStatus   string
 	PaymentMethod   string
 	EvidenceRef     string
+	EvidenceAmount  money.Cents // transfer amount on the receipt (Lane B, D5); 0 = none given
+	EvidenceReference string   // transfer reference number (Lane B, D5); "" = none given
+	GuestToken      string     // random guest tracking token (Lane B, D6); "" on pre-Lane-B rows
 	Notes           string
 	CreatedBy       string
 	CreatedAt       string
@@ -111,15 +114,21 @@ type OnlineOrderInput struct {
 func scanOnlineOrder(row *sql.Row) (*OnlineOrder, error) {
 	var o OnlineOrder
 	var itemsJSON, createdAt, updatedAt sql.NullString
-	var total, deliveryFee int64
+	var evidenceRef, evidenceReference, guestToken sql.NullString
+	var total, deliveryFee, evidenceAmount int64
 	if err := row.Scan(&o.ID, &o.CustomerName, &o.CustomerPhone, &itemsJSON, &total,
-		&o.Status, &o.PaymentStatus, &o.PaymentMethod, &o.EvidenceRef, &o.Notes,
+		&o.Status, &o.PaymentStatus, &o.PaymentMethod, &evidenceRef, &evidenceAmount,
+		&evidenceReference, &guestToken, &o.Notes,
 		&o.DeliveryAddress, &o.DeliveryZone, &deliveryFee,
 		&o.CreatedBy, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	o.Total = money.Cents(total)
 	o.DeliveryFee = money.Cents(deliveryFee)
+	o.EvidenceRef = evidenceRef.String
+	o.EvidenceAmount = money.Cents(evidenceAmount)
+	o.EvidenceReference = evidenceReference.String
+	o.GuestToken = guestToken.String
 	o.CreatedAt = createdAt.String
 	o.UpdatedAt = updatedAt.String
 	if itemsJSON.String != "" {
@@ -131,7 +140,8 @@ func scanOnlineOrder(row *sql.Row) (*OnlineOrder, error) {
 }
 
 const onlineOrderCols = `OrderID,CustomerName,CustomerPhone,ItemsJSON,TotalAmount,
-	Status,PaymentStatus,PaymentMethod,EvidenceRef,Notes,DeliveryAddress,DeliveryZone,DeliveryFee,CreatedBy,CreatedAt,UpdatedAt`
+	Status,PaymentStatus,PaymentMethod,EvidenceRef,EvidenceAmount,EvidenceReference,GuestToken,
+	Notes,DeliveryAddress,DeliveryZone,DeliveryFee,CreatedBy,CreatedAt,UpdatedAt`
 
 // CreateOnlineOrder records an online order from the local intake API
 // (admin/manager only). The public storefront does NOT call this — it
@@ -289,9 +299,11 @@ func (s *Store) ListOnlineOrders(ctx context.Context, user *auth.User, status st
 	for rows.Next() {
 		var o OnlineOrder
 		var itemsJSON, createdAt, updatedAt sql.NullString
-		var total, deliveryFee int64
+		var evidenceRef, evidenceReference, guestToken sql.NullString
+		var total, deliveryFee, evidenceAmount int64
 		if err := rows.Scan(&o.ID, &o.CustomerName, &o.CustomerPhone, &itemsJSON, &total,
-			&o.Status, &o.PaymentStatus, &o.PaymentMethod, &o.EvidenceRef, &o.Notes,
+			&o.Status, &o.PaymentStatus, &o.PaymentMethod, &evidenceRef, &evidenceAmount,
+			&evidenceReference, &guestToken, &o.Notes,
 			&o.DeliveryAddress, &o.DeliveryZone, &deliveryFee,
 			&o.CreatedBy, &createdAt, &updatedAt); err != nil {
 			// FIX-26 R26-D-F1: never return the raw Scan error (it leaks
@@ -301,6 +313,10 @@ func (s *Store) ListOnlineOrders(ctx context.Context, user *auth.User, status st
 		}
 		o.Total = money.Cents(total)
 		o.DeliveryFee = money.Cents(deliveryFee)
+		o.EvidenceRef = evidenceRef.String
+		o.EvidenceAmount = money.Cents(evidenceAmount)
+		o.EvidenceReference = evidenceReference.String
+		o.GuestToken = guestToken.String
 		o.CreatedAt = createdAt.String
 		o.UpdatedAt = updatedAt.String
 		if itemsJSON.String != "" {

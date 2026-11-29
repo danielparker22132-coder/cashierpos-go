@@ -357,14 +357,18 @@ func TestStorefront_CreatePublicOnlineOrder_Refusals(t *testing.T) {
 		mut  func(*PublicOnlineOrderInput)
 		want string
 	}{
-		{"empty name", func(in *PublicOnlineOrderInput) { in.CustomerName = "  " }, "اسم العميل"},
 		{"empty phone", func(in *PublicOnlineOrderInput) { in.CustomerPhone = "" }, "رقم هاتف"},
+		// Lane B (D4): the customer name is OPTIONAL now — the
+		// old "empty name" refusal case is gone; acceptance is
+		// covered by TestStorefrontLaneB_NameOptional.
+		// Lane B (D5): an empty payment method defaults to Cash —
+		// the old "empty method" refusal case is gone; acceptance
+		// is covered by TestStorefrontLaneB_PaymentMethods.
 		{"empty address", func(in *PublicOnlineOrderInput) { in.DeliveryAddress = "" }, "عنوان التوصيل"},
 		{"empty zone", func(in *PublicOnlineOrderInput) { in.DeliveryZone = "" }, "منطقة التوصيل"},
 		{"unknown zone", func(in *PublicOnlineOrderInput) { in.DeliveryZone = "المنوفية" }, "غير متاحة"},
 		{"inactive zone", func(in *PublicOnlineOrderInput) { in.DeliveryZone = "الأقصر" }, "غير متاحة"},
 		{"visa method", func(in *PublicOnlineOrderInput) { in.PaymentMethod = "Visa" }, "كاش"},
-		{"empty method", func(in *PublicOnlineOrderInput) { in.PaymentMethod = "" }, "كاش"},
 		{"no items", func(in *PublicOnlineOrderInput) { in.Items = nil }, "صنفاً واحداً"},
 		{"unknown product", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: 99999, Qty: 1000}} }, "غير موجود"},
 		{"zero qty", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: pid, Qty: 0}} }, "كمية غير صحيحة"},

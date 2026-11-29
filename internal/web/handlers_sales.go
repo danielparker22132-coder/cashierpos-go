@@ -426,8 +426,10 @@ func productInputFromForm(r *http.Request, cur *store.Product) (store.ProductInp
 			IsWeighted: cur.IsWeighted, ScalePLU: cur.ScalePLU, PricePerKg: cur.PricePerKg,
 			ScaleBarcodeType: cur.ScaleBarcodeType, ScaleEnabled: cur.ScaleEnabled,
 			ScalePrefixOverride: cur.ScalePrefixOverride, IsActive: cur.IsActive,
+			ImageURL: cur.ImageURL,
 		}
 	}
+	in.ImageURL = strings.TrimSpace(r.FormValue("image_url"))
 	in.Name = strings.TrimSpace(r.FormValue("name"))
 	in.Barcode = strings.TrimSpace(r.FormValue("barcode"))
 	in.Category = strings.TrimSpace(r.FormValue("category"))

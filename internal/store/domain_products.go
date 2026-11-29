@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ type Product struct {
 	ScaleEnabled        bool
 	ScalePrefixOverride string
 	IsActive            bool
+	ImageURL            string // optional public product photo URL (Lane B, D2); "" = no image, never a fallback
 	CreatedDate         string
 }
 
@@ -74,6 +76,7 @@ type ProductInput struct {
 	ScaleEnabled        bool
 	ScalePrefixOverride string
 	IsActive            bool
+	ImageURL            string // optional product photo URL (Lane B, D2)
 }
 
 // StockMovement is one StockMovements row.
@@ -118,13 +121,13 @@ type ScaleDecode struct {
 
 func scanProduct(row *sql.Row) (*Product, error) {
 	var p Product
-	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, created sql.NullString
+	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, imageURL, created sql.NullString
 	var isExp, isW, scaleEn, isActive int
 	err := row.Scan(&p.ID, &barcode, &p.Name, &category, &supplier,
 		&p.BuyPrice, &p.RetailPrice, &p.WholesalePrice, &p.BulkPrice,
 		&p.Quantity, &p.MinQuantity, &unit, &expiry, &batch,
 		&p.ExpiryAlertDays, &isExp, &isW, &plu, &p.PricePerKg,
-		&scaleType, &scaleEn, &scalePrefix, &isActive, &created)
+		&scaleType, &scaleEn, &scalePrefix, &isActive, &imageURL, &created)
 	if err != nil {
 		return nil, err
 	}
@@ -141,19 +144,20 @@ func scanProduct(row *sql.Row) (*Product, error) {
 	p.ScaleEnabled = scaleEn == 1
 	p.ScalePrefixOverride = scalePrefix.String
 	p.IsActive = isActive == 1
+	p.ImageURL = imageURL.String
 	p.CreatedDate = created.String
 	return &p, nil
 }
 
 func scanProductRows(rows *sql.Rows) (*Product, error) {
 	var p Product
-	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, created sql.NullString
+	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, imageURL, created sql.NullString
 	var isExp, isW, scaleEn, isActive int
 	err := rows.Scan(&p.ID, &barcode, &p.Name, &category, &supplier,
 		&p.BuyPrice, &p.RetailPrice, &p.WholesalePrice, &p.BulkPrice,
 		&p.Quantity, &p.MinQuantity, &unit, &expiry, &batch,
 		&p.ExpiryAlertDays, &isExp, &isW, &plu, &p.PricePerKg,
-		&scaleType, &scaleEn, &scalePrefix, &isActive, &created)
+		&scaleType, &scaleEn, &scalePrefix, &isActive, &imageURL, &created)
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +174,7 @@ func scanProductRows(rows *sql.Rows) (*Product, error) {
 	p.ScaleEnabled = scaleEn == 1
 	p.ScalePrefixOverride = scalePrefix.String
 	p.IsActive = isActive == 1
+	p.ImageURL = imageURL.String
 	p.CreatedDate = created.String
 	return &p, nil
 }
@@ -177,7 +182,7 @@ func scanProductRows(rows *sql.Rows) (*Product, error) {
 const productColumns = `ProductID,Barcode,ProductName,Category,Supplier,BuyPrice,
 	RetailPrice,WholesalePrice,BulkPrice,Quantity,MinQuantity,Unit,ExpiryDate,
 	BatchNumber,ExpiryAlertDays,IsExpiryTracked,IsWeighted,ScalePLU,PricePerKg,
-	ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,CreatedDate`
+	ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,ImageURL,CreatedDate`
 
 func loadProductTx(tx *sql.Tx, id int64) (*Product, error) {
 	p, err := scanProduct(tx.QueryRow(`SELECT `+productColumns+` FROM Products WHERE ProductID=?`, id))
@@ -259,6 +264,18 @@ func validateProductInput(in ProductInput) error {
 	if in.ExpiryAlertDays < 0 {
 		return errors.New("عدد أيام تنبيه الصلاحية لا يمكن أن يكون سالباً")
 	}
+	// Lane B (D2): image_url is optional; when set it must be an
+	// http(s) URL, at most 500 chars — an empty value stays empty,
+	// never a fallback image.
+	if u := strings.TrimSpace(in.ImageURL); u != "" {
+		if len(u) > 500 {
+			return errors.New("رابط صورة المنتج طويل جداً")
+		}
+		parsed, err := url.Parse(u)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return errors.New("رابط صورة المنتج غير صحيح — استخدم رابط http أو https كاملاً")
+		}
+	}
 	if in.IsWeighted {
 		if strings.TrimSpace(in.ScalePLU) == "" {
 			return errors.New("كود الصنف على الميزان PLU مطلوب للصنف الوزني")
@@ -338,8 +355,8 @@ func (s *Store) CreateProduct(ctx context.Context, user *auth.User, in ProductIn
 		res, err := tx.Exec(`INSERT INTO Products(Barcode,ProductName,Category,Supplier,
 			BuyPrice,RetailPrice,WholesalePrice,BulkPrice,Quantity,MinQuantity,Unit,
 			ExpiryDate,BatchNumber,ExpiryAlertDays,IsExpiryTracked,IsWeighted,ScalePLU,
-			PricePerKg,ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,CreatedDate)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			PricePerKg,ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,ImageURL,CreatedDate)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			nullStr(strings.TrimSpace(in.Barcode)), strings.TrimSpace(in.Name),
 			strings.TrimSpace(in.Category), in.Supplier,
 			int64(in.BuyPrice), int64(in.RetailPrice), int64(in.WholesalePrice), int64(in.BulkPrice),
@@ -348,7 +365,8 @@ func (s *Store) CreateProduct(ctx context.Context, user *auth.User, in ProductIn
 			boolInt(in.IsExpiryTracked), boolInt(in.IsWeighted),
 			nullStr(strings.TrimSpace(in.ScalePLU)), int64(in.PricePerKg),
 			in.ScaleBarcodeType, boolInt(in.ScaleEnabled),
-			nullStr(strings.TrimSpace(in.ScalePrefixOverride)), 1, Today())
+			nullStr(strings.TrimSpace(in.ScalePrefixOverride)), 1,
+			strings.TrimSpace(in.ImageURL), Today())
 		if err != nil {
 			return err
 		}
@@ -409,7 +427,7 @@ func (s *Store) UpdateProduct(ctx context.Context, user *auth.User, id int64, in
 		_, err = tx.Exec(`UPDATE Products SET Barcode=?,ProductName=?,Category=?,Supplier=?,
 			BuyPrice=?,RetailPrice=?,WholesalePrice=?,BulkPrice=?,Quantity=?,MinQuantity=?,Unit=?,
 			ExpiryDate=?,BatchNumber=?,ExpiryAlertDays=?,IsExpiryTracked=?,IsWeighted=?,ScalePLU=?,
-			PricePerKg=?,ScaleBarcodeType=?,ScaleEnabled=?,ScalePrefixOverride=?,IsActive=?
+			PricePerKg=?,ScaleBarcodeType=?,ScaleEnabled=?,ScalePrefixOverride=?,IsActive=?,ImageURL=?
 			WHERE ProductID=?`,
 			nullStr(strings.TrimSpace(in.Barcode)), strings.TrimSpace(in.Name),
 			strings.TrimSpace(in.Category), in.Supplier,
@@ -419,7 +437,8 @@ func (s *Store) UpdateProduct(ctx context.Context, user *auth.User, id int64, in
 			boolInt(in.IsExpiryTracked), boolInt(in.IsWeighted),
 			nullStr(strings.TrimSpace(in.ScalePLU)), int64(in.PricePerKg),
 			in.ScaleBarcodeType, boolInt(in.ScaleEnabled),
-			nullStr(strings.TrimSpace(in.ScalePrefixOverride)), boolInt(in.IsActive), id)
+			nullStr(strings.TrimSpace(in.ScalePrefixOverride)), boolInt(in.IsActive),
+			strings.TrimSpace(in.ImageURL), id)
 		if err != nil {
 			return err
 		}

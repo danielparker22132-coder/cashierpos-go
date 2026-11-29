@@ -4,9 +4,18 @@
 <div id="cart-root">
   <p class="store-empty">جارٍ تحميل السلة…</p>
 </div>
-<div class="store-actions">
-  <a class="btn btn-primary" id="cart-checkout-btn" href="/checkout">إتمام الطلب</a>
-  <a class="btn" href="/">متابعة التسوق</a>
+<div id="cart-progress" hidden>
+  <div class="store-progress"><span id="cart-progress-bar" style="width:0%"></span></div>
+  <p class="store-progress-text" id="cart-progress-text"></p>
 </div>
-<p class="store-cat">الأسعار المعروضة استرشادية — الإجمالي النهائي يُحسب من الأسعار الحالية عند تأكيد الطلب.</p>
+<div class="store-totals" id="cart-totals" hidden>
+  <div class="row"><span>المجموع الفرعي</span><span class="num" id="cart-subtotal">—</span></div>
+  <div class="row"><span>رسوم التوصيل</span><span id="cart-fee">حسب المنطقة</span></div>
+  <div class="row grand"><span>الإجمالي الكلي</span><span class="num" id="cart-grand">—</span></div>
+</div>
+<div class="store-actions">
+  <a class="store-btn store-btn-primary" id="cart-checkout-btn" href="/checkout">متابعة الشراء وإتمام الطلب</a>
+  <a class="store-btn" href="/">متابعة التسوق</a>
+</div>
+<p class="store-note">الأسعار المعروضة استرشادية — الإجمالي النهائي يُحسب من الأسعار الحالية عند تأكيد الطلب.</p>
 {{template "store-bottom" .}}

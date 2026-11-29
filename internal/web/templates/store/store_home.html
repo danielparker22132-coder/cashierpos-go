@@ -1,21 +1,94 @@
 {{template "store-top" .}}
-<h1>المتجر</h1>
-{{if .Data.Categories}}<div class="store-chips" role="navigation" aria-label="التصنيفات">
+<script>window.STORE_CATALOG = {{.Data.CatalogJSON}};</script>
+{{if and (eq .Data.ActiveCategory "") (eq .Data.Search "")}}<section class="store-hero">
+  <div class="store-hero-copy">
+    <h1>طلبات بيتك من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</h1>
+    <p class="store-hero-tag">مخزون حقيقي وأسعار معتمدة، توصيل مجاني في نجع حمادي، والدفع عند الاستلام</p>
+    <a class="store-btn store-btn-primary" href="#store-grid" style="padding-top:12px;padding-bottom:12px">تسوق الآن</a>
+  </div>
+  <div class="store-hero-media">
+    <div class="store-hero-img" id="hero-image">{{if .Data.HeroImageURL}}<img src="{{.Data.HeroImageURL}}" alt="صورة المتجر">{{else}}جاري تحميل صورة المنتج{{end}}</div>
+  </div>
+</section>
+<section class="store-info-grid" aria-label="مميزات المتجر">
+  <div class="store-info-card"><h3>التوصيل</h3><p>حسب المناطق المفعلة من المدير</p></div>
+  <div class="store-info-card"><h3>الدفع عند الاستلام</h3><p>كاش أو محفظة إلكترونية</p></div>
+  <div class="store-info-card"><h3>التوصيل مجاني</h3><p>التوصيل مجاني في نجع حمادي</p></div>
+  <div class="store-info-card"><h3>دفع إلكتروني آمن</h3><p>انستاباي وفودافون كاش</p></div>
+</section>{{end}}
+{{if .Data.Categories}}<div class="store-chips" role="navigation" aria-label="أقسام المتجر">
   <a href="/"{{if eq .Data.ActiveCategory ""}} class="active"{{end}}>الكل</a>
   {{range .Data.Categories}}<a href="/?category={{.}}"{{if eq $.Data.ActiveCategory .}} class="active"{{end}}>{{.}}</a>{{end}}
-</div>{{end}}
-{{if .Data.Products}}<div class="store-grid">
-  {{range .Data.Products}}<article class="store-card">
-    <h3><a href="/store/product/{{.ID}}">{{.Name}}</a></h3>
+</div>
+<p class="store-all-cats">جميع الأقسام: <a href="/">الكل</a>{{range .Data.Categories}} · <a href="/?category={{.}}">{{.}}</a>{{end}}</p>{{end}}
+<div class="store-filters" aria-label="فلترة المنتجات">
+  <label>ترتيب المنتجات
+    <select id="productSort" aria-label="ترتيب المنتجات">
+      <option value="">الترتيب: الافتراضي</option>
+      <option value="price_asc">السعر: من الأقل للأعلى</option>
+      <option value="price_desc">السعر: من الأعلى للأقل</option>
+      <option value="name_asc">الاسم: أ - ي</option>
+    </select>
+  </label>
+  <label>فلترة: حتى <span id="max-price-label" class="num">200</span> ج.م
+    <input type="range" id="max-price" min="10" max="500" step="5" value="200" aria-label="أقصى سعر">
+  </label>
+  <label><input type="checkbox" id="in-stock-only"> متوفر فقط</label>
+  <button type="button" class="store-btn store-btn-small" id="clear-filters">إلغاء الفلاتر</button>
+</div>
+<p class="store-count" id="product-count">عرض المنتجات: <span class="num">{{.Data.TotalCount}}</span> منتج متاح</p>
+<div id="store-error" class="store-alert err" role="alert" hidden>تعذّر تحميل المنتجات — حاول مرة أخرى. <button type="button" class="store-btn store-btn-small" id="store-retry">إعادة المحاولة</button></div>
+<div id="store-skeletons" class="store-grid" aria-label="جاري تحميل المنتجات" hidden>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+  <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
+</div>
+{{if .Data.Products}}<div class="store-grid" id="store-grid">
+  {{range .Data.Products}}<article class="store-card" data-product-id="{{.ID}}" data-product-name="{{.Name}}" data-product-category="{{.Category}}" data-product-unit="{{.Unit}}" data-price-cents="{{.DisplayPrice}}" data-original-cents="{{.OriginalPrice}}" data-is-offer="{{.IsOffer}}" data-image-url="{{.ImageURL}}" data-stock-qty="{{qty .StockQty}}" data-min-qty="{{.MinQtyUnits}}" data-barcode="{{.Barcode}}">
+    {{if .ImageURL}}<img class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}" src="{{.ImageURL}}" alt="{{.Name}}" loading="lazy">{{else}}<div class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}"><span class="store-noimg">لا توجد صورة</span></div>{{end}}
     {{if .Category}}<div class="store-cat">{{.Category}}</div>{{end}}
+    <h3><a href="/store/product/{{.ID}}">{{.Name}}</a></h3>
     <div>
       {{if .IsOffer}}<span class="store-old-price num">{{egp .OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .DisplayPrice}}</span>
     </div>
     {{if .IsOffer}}<div><span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span></div>{{end}}
+    <div class="store-stock in" data-product-id="{{.ID}}"><span class="dot"></span><span class="store-stock-text">{{if le .StockQty 3000}}كمية محدودة ({{qty .StockQty}} متوفرة){{else}}متوفر الآن ({{qty .StockQty}} متوفرة){{end}}</span></div>
+    {{if gt .MinQtyUnits 1}}<div class="store-cat">الحد الأدنى للطلب: <span class="num">{{.MinQtyUnits}}</span></div>{{end}}
+    <div class="store-unit">{{.Unit}}</div>
     <div class="store-actions">
-      <button type="button" class="btn btn-primary btn-small" data-add-to-cart="{{.ID}}">أضف إلى السلة</button>
-      <a class="btn btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
+      <button type="button" class="store-btn store-btn-primary store-btn-small" data-add-to-cart="{{.ID}}">أضف للسلة</button>
+      <a class="store-btn store-btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
     </div>
   </article>{{end}}
-</div>{{else}}<p class="store-empty">لا توجد منتجات متاحة حالياً.</p>{{end}}
+</div>
+<div class="store-empty" id="store-empty-panel" hidden>لا توجد منتجات مطابقة لبحثك. <button type="button" class="store-btn store-btn-small" id="empty-clear-filters">إلغاء الفلاتر</button></div>
+{{else}}<p class="store-empty">لا توجد منتجات متاحة حالياً.</p>{{end}}
+<section class="store-track" id="track">
+  <h2>تتبع طلبك</h2>
+  <p class="store-note">أدخل رقم الطلب ورمز الوصول من رسالة التأكيد، أو رقم الطلب ورقم هاتفك.</p>
+  <div class="store-track-grid">
+    <div class="store-panel">
+      <h3>التتبع برمز الوصول</h3>
+      <form id="track-token-form" class="store-form">
+        <label>رقم الطلب <input type="text" id="track-order" inputmode="numeric" dir="ltr" placeholder="مثال: 12" autocomplete="off"></label>
+        <label>رمز الوصول (من رسالة التأكيد) <input type="text" id="track-token" dir="ltr" placeholder="رمز الوصول" autocomplete="off"></label>
+        <button type="submit" class="store-btn store-btn-primary">تتبع الطلب الآن</button>
+      </form>
+    </div>
+    <div class="store-panel">
+      <h3>التتبع برقم الهاتف</h3>
+      <form id="track-phone-form" class="store-form">
+        <label>رقم الهاتف المحمول للتحقق <input type="tel" id="replay-phone" dir="ltr" placeholder="01012345678" autocomplete="tel"></label>
+        <label>تحقق من وجود طلبك برقم الطلب <input type="text" id="replay-order" inputmode="numeric" dir="ltr" placeholder="رقم الطلب الكامل" autocomplete="off"></label>
+        <button type="submit" class="store-btn store-btn-primary">بحث برقم الهاتف</button>
+      </form>
+    </div>
+  </div>
+  <div class="store-track-result" id="track-result" aria-live="polite"></div>
+</section>
 {{template "store-bottom" .}}

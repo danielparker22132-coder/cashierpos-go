@@ -1,29 +1,70 @@
 {{template "store-top" .}}
-<h1>إتمام الطلب</h1>
+<h1>إتمام الشراء</h1>
 <script>window.STORE_CATALOG = {{.Data.CatalogJSON}};</script>
 <div id="checkout-summary">
   <p class="store-empty">جارٍ تحميل ملخص الطلب…</p>
 </div>
-{{if .Data.Zones}}<form id="checkout-form" class="form form-600" method="post" action="/checkout">
-  <label>الاسم <input type="text" name="name" required autocomplete="name" value="{{.Data.Form.Name}}"></label>
-  <label>رقم الهاتف <input type="tel" name="phone" required autocomplete="tel" value="{{.Data.Form.Phone}}"></label>
-  <label>عنوان التوصيل <input type="text" name="address" required autocomplete="street-address" value="{{.Data.Form.Address}}"></label>
-  <label>منطقة التوصيل
-    <select name="zone" required>
-      <option value="">اختر المنطقة</option>
+{{if .Data.Zones}}<form id="checkout-form" class="store-form" method="post" action="/checkout" enctype="multipart/form-data">
+  <label>رقم الهاتف المحمول المصري (مطلوب)
+    <input type="tel" id="co-phone" name="phone" required autocomplete="tel" dir="ltr" placeholder="01012345678" value="{{.Data.Form.Phone}}">
+    <span class="store-hint">يجب أن يتكون من 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015</span>
+    <span class="store-error" id="phone-error" hidden>رقم الهاتف غير صحيح — يجب أن يتكون من 11 رقماً ويبدأ بـ 010 أو 011 أو 012 أو 015</span>
+  </label>
+  <label>اسم العميل (اختياري — يظهر في طلبك لدى المتجر)
+    <input type="text" id="co-name" name="name" autocomplete="name" placeholder="اسمك الكامل" maxlength="150" value="{{.Data.Form.Name}}">
+  </label>
+  <label>عنوان التوصيل بالتفصيل (مطلوب)
+    <input type="text" id="co-address" name="address" required autocomplete="street-address" placeholder="المدينة، الشارع، رقم العمارة والشقة، علامة مميزة" value="{{.Data.Form.Address}}">
+  </label>
+  <label>منطقة التوصيل (يحددها المدير فقط) (مطلوب)
+    <select id="co-zone" name="zone" required>
+      <option value="">-- اختر منطقة التوصيل --</option>
       {{range .Data.Zones}}<option value="{{.Name}}"{{if eq $.Data.Form.Zone .Name}} selected{{end}}>{{.Name}} — {{if eq .Fee 0}}توصيل مجاني{{else}}رسوم التوصيل {{egp .Fee}}{{end}}</option>{{end}}
     </select>
   </label>
-  <label>ملاحظات <textarea name="notes" rows="3">{{.Data.Form.Notes}}</textarea></label>
-  <p class="store-cat">طريقة الدفع: الدفع عند الاستلام (كاش) فقط.</p>
+  <label>ملاحظات التوصيل (اختياري)
+    <textarea id="co-notes" name="notes" rows="3" placeholder="اترك الطلب عند حارس العقار، رن الجرس مرتين...">{{.Data.Form.Notes}}</textarea>
+  </label>
+  <fieldset style="border:1px solid #e7dfd2;border-radius:10px;padding:12px;margin-bottom:12px">
+    <legend style="font-size:14px;font-weight:600">طريقة الدفع</legend>
+    <label class="store-pay-option">
+      <input type="radio" name="payment_method" value="Cash" checked> الدفع نقداً عند الاستلام
+      <span class="store-pay-desc">ادفع نقداً لمندوب التوصيل عند استلام الطلب ومعاينة المشتريات.</span>
+    </label>
+    <label class="store-pay-option">
+      <input type="radio" name="payment_method" value="InstaPay"> تحويل لحظي عبر انستاباي (InstaPay)
+      <span class="store-pay-desc">قم بالتحويل إلى حساب انستاباي الرسمي الخاص بمتجرنا ثم ارفع صورة إيصال التحويل.</span>
+    </label>
+    <label class="store-pay-option">
+      <input type="radio" name="payment_method" value="VodafoneCash"> فودافون كاش / محافظ المحمول الإلكترونية
+      <span class="store-pay-desc">حوّل قيمة الطلب إلى رقم المحفظة الرسمي ثم ارفع صورة إشعار التحويل.</span>
+    </label>
+  </fieldset>
+  <div id="receipt-box" hidden>
+    <label>ارفع صورة إيصال التحويل (JPG / PNG / PDF)
+      <input type="file" id="co-receipt-file" name="receipt" accept=".jpg,.jpeg,.png,.pdf">
+    </label>
+    <img id="receipt-preview" class="store-receipt-preview" alt="معاينة الإيصال" hidden>
+    <label>مبلغ التحويل (ج.م) — مطلوب
+      <input type="number" id="co-amount" name="transfer_amount" min="0" step="0.01" inputmode="decimal">
+      <span class="store-hint" id="amount-hint">افتراضياً: الإجمالي — عدّله إن اختلف مبلغ التحويل.</span>
+      <span class="store-error" id="amount-warning" hidden>مبلغ التحويل يختلف عن الإجمالي الحالي — راجعه قبل التأكيد</span>
+    </label>
+    <label>رقم مرجع التحويل — مطلوب
+      <input type="text" id="co-ref" name="reference_number" dir="ltr" placeholder="مثال: 123456789">
+      <span class="store-hint">الرقم الظاهر في إيصال التحويل.</span>
+    </label>
+    <p class="store-error" id="receipt-error" hidden>أرفق إيصال التحويل لإتمام طلبك — لم يصل الإيصال إلى المتجر بعد، فلن يتم تأكيد طلبك حتى ينجح الرفع.</p>
+  </div>
   <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap" aria-hidden="true">
     <label>لا تملأ هذا الحقل <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
   </div>
   <div id="checkout-items"></div>
   <div class="store-actions">
-    <button type="submit" class="btn btn-primary">تأكيد الطلب</button>
-    <a class="btn" href="/cart">عودة إلى السلة</a>
+    <button type="submit" class="store-btn store-btn-primary" style="padding-top:14px;padding-bottom:14px">تأكيد الطلب</button>
+    <a class="store-btn" href="/cart">عودة إلى السلة</a>
   </div>
-</form>{{else}}<p class="store-empty">التوصيل غير متاح حالياً. <a href="/">عودة إلى المتجر</a></p>{{end}}
-<p class="store-cat">الإجمالي النهائي يُحسب من الأسعار الحالية ورسوم المنطقة عند تأكيد الطلب.</p>
+  <p class="store-note">— وسيتحقق الموظفون من التحويل، وسيتواصلون معك على رقم هاتفك المسجّل.</p>
+</form>{{else}}<p class="store-empty">التوصيل غير متاح حالياً — لم يفعّل المدير أي منطقة توصيل بعد، فلا يمكن تأكيد الطلب. <a href="/">عودة إلى المتجر</a></p>{{end}}
+<p class="store-note">الإجمالي النهائي يُحسب من الأسعار الحالية ورسوم المنطقة عند تأكيد الطلب.</p>
 {{template "store-bottom" .}}
