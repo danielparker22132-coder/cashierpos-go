@@ -34,7 +34,7 @@ set and a shared name would make every page render the same body. */}}
 {{if .Error}}<div class="alert err" role="alert">{{.Error}}</div>{{end}}
 {{if .Notice}}<div class="alert ok" role="status">{{.Notice}}</div>{{end}}
 {{if .User}}<nav class="mainnav" aria-label="التنقل الرئيسي">
-  <a href="/"{{if eq .ActiveNav "hub"}} class="active"{{end}}>الرئيسية</a>
+  <a href="/hub"{{if eq .ActiveNav "hub"}} class="active"{{end}}>الرئيسية</a>
   {{if can .User "create_invoice"}}<a href="/sales"{{if eq .ActiveNav "sales"}} class="active"{{end}}>المبيعات</a>{{end}}
   {{if can .User "view_products"}}<a href="/products"{{if eq .ActiveNav "products"}} class="active"{{end}}>المنتجات</a>{{end}}
   {{if can .User "manage_customers"}}<a href="/customers"{{if eq .ActiveNav "customers"}} class="active"{{end}}>العملاء</a>{{end}}

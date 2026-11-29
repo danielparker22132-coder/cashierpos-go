@@ -1,0 +1,29 @@
+{{template "store-top" .}}
+<h1>إتمام الطلب</h1>
+<script>window.STORE_CATALOG = {{.Data.CatalogJSON}};</script>
+<div id="checkout-summary">
+  <p class="store-empty">جارٍ تحميل ملخص الطلب…</p>
+</div>
+{{if .Data.Zones}}<form id="checkout-form" class="form form-600" method="post" action="/checkout">
+  <label>الاسم <input type="text" name="name" required autocomplete="name" value="{{.Data.Form.Name}}"></label>
+  <label>رقم الهاتف <input type="tel" name="phone" required autocomplete="tel" value="{{.Data.Form.Phone}}"></label>
+  <label>عنوان التوصيل <input type="text" name="address" required autocomplete="street-address" value="{{.Data.Form.Address}}"></label>
+  <label>منطقة التوصيل
+    <select name="zone" required>
+      <option value="">اختر المنطقة</option>
+      {{range .Data.Zones}}<option value="{{.Name}}"{{if eq $.Data.Form.Zone .Name}} selected{{end}}>{{.Name}} — {{if eq .Fee 0}}توصيل مجاني{{else}}رسوم التوصيل {{egp .Fee}}{{end}}</option>{{end}}
+    </select>
+  </label>
+  <label>ملاحظات <textarea name="notes" rows="3">{{.Data.Form.Notes}}</textarea></label>
+  <p class="store-cat">طريقة الدفع: الدفع عند الاستلام (كاش) فقط.</p>
+  <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap" aria-hidden="true">
+    <label>لا تملأ هذا الحقل <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+  </div>
+  <div id="checkout-items"></div>
+  <div class="store-actions">
+    <button type="submit" class="btn btn-primary">تأكيد الطلب</button>
+    <a class="btn" href="/cart">عودة إلى السلة</a>
+  </div>
+</form>{{else}}<p class="store-empty">التوصيل غير متاح حالياً. <a href="/">عودة إلى المتجر</a></p>{{end}}
+<p class="store-cat">الإجمالي النهائي يُحسب من الأسعار الحالية ورسوم المنطقة عند تأكيد الطلب.</p>
+{{template "store-bottom" .}}

@@ -1,0 +1,21 @@
+{{template "store-top" .}}
+<h1>المتجر</h1>
+{{if .Data.Categories}}<div class="store-chips" role="navigation" aria-label="التصنيفات">
+  <a href="/"{{if eq .Data.ActiveCategory ""}} class="active"{{end}}>الكل</a>
+  {{range .Data.Categories}}<a href="/?category={{.}}"{{if eq $.Data.ActiveCategory .}} class="active"{{end}}>{{.}}</a>{{end}}
+</div>{{end}}
+{{if .Data.Products}}<div class="store-grid">
+  {{range .Data.Products}}<article class="store-card">
+    <h3><a href="/store/product/{{.ID}}">{{.Name}}</a></h3>
+    {{if .Category}}<div class="store-cat">{{.Category}}</div>{{end}}
+    <div>
+      {{if .IsOffer}}<span class="store-old-price num">{{egp .OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .DisplayPrice}}</span>
+    </div>
+    {{if .IsOffer}}<div><span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span></div>{{end}}
+    <div class="store-actions">
+      <button type="button" class="btn btn-primary btn-small" data-add-to-cart="{{.ID}}">أضف إلى السلة</button>
+      <a class="btn btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
+    </div>
+  </article>{{end}}
+</div>{{else}}<p class="store-empty">لا توجد منتجات متاحة حالياً.</p>{{end}}
+{{template "store-bottom" .}}

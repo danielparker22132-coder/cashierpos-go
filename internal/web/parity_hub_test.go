@@ -23,9 +23,9 @@ import (
 
 func hubBody(t *testing.T, e *e2eEnv, c *http.Client) string {
 	t.Helper()
-	code, body := e.get(c, "/")
+	code, body := e.get(c, "/hub")
 	if code != http.StatusOK {
-		t.Fatalf("GET /: want 200, got %d", code)
+		t.Fatalf("GET /hub: want 200, got %d", code)
 	}
 	return body
 }

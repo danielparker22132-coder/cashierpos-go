@@ -33,7 +33,8 @@ func (s *Server) routes() {
 	s.registerAdminRoutes(s.Mux)
 	s.registerLockRoutes(s.Mux) // G4 auto-lock (coordinator wiring 2026-11-25)
 	s.registerOrdersRoutes(s.Mux) // FIX-3 H1: staff online orders (web bell)
-	s.Mux.HandleFunc("/", s.RequireLogin(s.handleHub))
+	s.registerStoreRoutes(s.Mux)  // Lane A: public customer storefront (bare routes — no login)
+	s.Mux.HandleFunc("/hub", s.RequireLogin(s.handleHub))
 }
 
 // LoginForm carries the login page data (username is echoed back on failure
@@ -44,7 +45,7 @@ type LoginForm struct {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if CurrentUser(r) != nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "/hub", http.StatusSeeOther)
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -76,7 +77,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/change-password?forced=1", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		http.Redirect(w, r, "/hub", http.StatusSeeOther)
 		return
 	}
 	_ = s.render(w, r, "login.html", Page{Title: "تسجيل الدخول"})
@@ -122,7 +123,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		u.MustChangePassword = false
-		http.Redirect(w, r, "/?changed=1", http.StatusSeeOther)
+		http.Redirect(w, r, "/hub?changed=1", http.StatusSeeOther)
 		return
 	}
 	p := Page{Title: "تغيير كلمة السر"}
@@ -210,7 +211,7 @@ type HubData struct {
 }
 
 func (s *Server) handleHub(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	if r.URL.Path != "/hub" {
 		http.NotFound(w, r)
 		return
 	}

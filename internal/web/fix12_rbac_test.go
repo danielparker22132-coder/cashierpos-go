@@ -124,8 +124,8 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	admin := e.adminClient()
 
 	// No due payables yet: no reminder on the hub.
-	if code, html := e.get(admin, "/"); code != http.StatusOK {
-		t.Fatalf("GET /: want 200, got %d", code)
+	if code, html := e.get(admin, "/hub"); code != http.StatusOK {
+		t.Fatalf("GET /hub: want 200, got %d", code)
 	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub shows a due-payables reminder with no payables due")
 	}
@@ -147,16 +147,16 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	}
 
 	// First hub load with a payable due: reminder shows, with the count.
-	if code, html := e.get(admin, "/"); code != http.StatusOK {
-		t.Fatalf("GET / with due payable: want 200, got %d", code)
+	if code, html := e.get(admin, "/hub"); code != http.StatusOK {
+		t.Fatalf("GET /hub with due payable: want 200, got %d", code)
 	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub shows no due-payables reminder with a payable due")
 	} else if !strings.Contains(html, "/payables/alerts") {
 		t.Fatal("hub reminder does not link to /payables/alerts")
 	}
 	// Second hub load the same day: deduped — reminder hidden.
-	if code, html := e.get(admin, "/"); code != http.StatusOK {
-		t.Fatalf("GET / (2nd load): want 200, got %d", code)
+	if code, html := e.get(admin, "/hub"); code != http.StatusOK {
+		t.Fatalf("GET /hub (2nd load): want 200, got %d", code)
 	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("hub still shows the due-payables reminder on the 2nd load of the day (dedupe failed)")
 	}
@@ -174,12 +174,12 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	if _, err := e.store.DB.Exec(`DELETE FROM AppSettings WHERE Key=?`, flagKey); err != nil {
 		t.Fatal(err)
 	}
-	if code, html := e.get(cash, "/"); code != http.StatusOK {
-		t.Fatalf("cashier GET / with due payable: want 200, got %d", code)
+	if code, html := e.get(cash, "/hub"); code != http.StatusOK {
+		t.Fatalf("cashier GET /hub with due payable: want 200, got %d", code)
 	} else if !strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("on-shift cashier hub shows no due-payables reminder")
 	}
-	if _, html := e.get(cash, "/"); strings.Contains(html, "تنبيه المستحقات") {
+	if _, html := e.get(cash, "/hub"); strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("cashier hub still shows the reminder on the 2nd load of the day (dedupe failed)")
 	}
 	// Warehouse never sees the reminder (no shift, not admin).
@@ -187,8 +187,8 @@ func TestFix12_HubDuePayablesReminder(t *testing.T) {
 	if _, err := e.store.DB.Exec(`DELETE FROM AppSettings WHERE Key=?`, "payables_reminder_shown:warehouse:"+store.Today()); err != nil {
 		t.Fatal(err)
 	}
-	if code, html := e.get(wh, "/"); code != http.StatusOK {
-		t.Fatalf("warehouse GET /: want 200, got %d", code)
+	if code, html := e.get(wh, "/hub"); code != http.StatusOK {
+		t.Fatalf("warehouse GET /hub: want 200, got %d", code)
 	} else if strings.Contains(html, "تنبيه المستحقات") {
 		t.Fatal("warehouse hub shows a due-payables reminder (must not — no payables audience)")
 	}
@@ -207,9 +207,9 @@ func TestFix12_HubNavLinks(t *testing.T) {
 	// Vendors: A/M (manage), cashier (create), supervisor (view — the
 	// list/detail pages are login-open server-side); not warehouse.
 	for role, c := range clients {
-		code, html := e.get(c, "/")
+		code, html := e.get(c, "/hub")
 		if code != http.StatusOK {
-			t.Fatalf("%s GET /: want 200, got %d", role, code)
+			t.Fatalf("%s GET /hub: want 200, got %d", role, code)
 		}
 		wantLinks := role != "warehouse"
 		if got := strings.Contains(html, `href="/transfers"`); got != wantLinks {
@@ -223,10 +223,10 @@ func TestFix12_HubNavLinks(t *testing.T) {
 		}
 	}
 	// Spot-check the card titles render (not just the search data).
-	if _, html := e.get(clients["supervisor"], "/"); !strings.Contains(html, "ديون المناديب") {
+	if _, html := e.get(clients["supervisor"], "/hub"); !strings.Contains(html, "ديون المناديب") {
 		t.Error("supervisor hub lacks the 'ديون المناديب' card")
 	}
-	if _, html := e.get(clients["admin"], "/"); !strings.Contains(html, "التحويلات") {
+	if _, html := e.get(clients["admin"], "/hub"); !strings.Contains(html, "التحويلات") {
 		t.Error("admin hub lacks the 'التحويلات' card")
 	}
 }

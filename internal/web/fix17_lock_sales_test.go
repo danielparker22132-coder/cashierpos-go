@@ -39,7 +39,7 @@ func TestFix17LockedUppercaseBellReturns423(t *testing.T) {
 		}
 	}
 	// Session stays locked: a page request still redirects to /lock.
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("after locked polls GET / = %d loc %q, want 303 to /lock", code, loc)
 	}
 }
@@ -91,7 +91,7 @@ func TestFix17GlobalWinsLiveShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.backdate(2 * time.Minute)
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("global 1 + own 0, idle: GET / = %d loc %q, want 303 to /lock", code, loc)
 	}
 
@@ -105,7 +105,7 @@ func TestFix17GlobalWinsLiveShape(t *testing.T) {
 	lockLast[token] = time.Now()
 	lockStateMu.Unlock()
 	e.backdate(2 * time.Hour)
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("global 0 + own 0, idle 2h: GET / = %d, want 200 (never lock)", code)
 	}
 }

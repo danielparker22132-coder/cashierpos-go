@@ -15,9 +15,9 @@ func TestFix3_WebBellChrome(t *testing.T) {
 
 	// No orders yet: nav item + badges + banner + polling script are all
 	// present (banner hidden at zero, like the M8 bells' quiet zero state).
-	code, body := e.get(admin, "/")
+	code, body := e.get(admin, "/hub")
 	if code != 200 {
-		t.Fatalf("GET / as admin: want 200, got %d", code)
+		t.Fatalf("GET /hub as admin: want 200, got %d", code)
 	}
 	for _, want := range []string{
 		"طلبات المتجر",
@@ -51,9 +51,9 @@ func TestFix3_WebBellChrome(t *testing.T) {
 	}
 
 	// Counts now flow into the chrome: pending 2, evidence 1, banner shown.
-	code, body = e.get(admin, "/")
+	code, body = e.get(admin, "/hub")
 	if code != 200 {
-		t.Fatalf("GET / as admin after orders: want 200, got %d", code)
+		t.Fatalf("GET /hub as admin after orders: want 200, got %d", code)
 	}
 	if !strings.Contains(body, `id="orders-badge">2<`) {
 		t.Errorf("pending badge should show 2")
@@ -70,7 +70,7 @@ func TestFix3_WebBellChrome(t *testing.T) {
 
 	// A cashier sees the same bell chrome (staff bell, not admin-only).
 	cash := e.cashierClient()
-	code, body = e.get(cash, "/")
+	code, body = e.get(cash, "/hub")
 	if code != 200 {
 		t.Fatalf("GET / as cashier: want 200, got %d", code)
 	}

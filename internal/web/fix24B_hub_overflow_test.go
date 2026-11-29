@@ -75,9 +75,9 @@ func TestFix24B_HubDayOverflowRendersMessage(t *testing.T) {
 	for i := int64(1); i <= 2; i++ {
 		fix24BInsertInvoice(e, i, fix24BPoison, adminID, "admin", 0)
 	}
-	code, body := e.get(admin, "/")
+	code, body := e.get(admin, "/hub")
 	if code != 200 {
-		t.Fatalf("GET /: status = %d, want 200 (body head %q)", code, truncate(body, 200))
+		t.Fatalf("GET /hub: status = %d, want 200 (body head %q)", code, truncate(body, 200))
 	}
 	if got := fix24BExtract(fix24BDaySalesRe, body); got != money.ErrOverflow.Error() {
 		t.Fatalf("day sales box = %q, want overflow message %q", got, money.ErrOverflow.Error())
@@ -106,9 +106,9 @@ func TestFix24B_HubShiftOverflowRendersMessage(t *testing.T) {
 	for i := int64(1); i <= 2; i++ {
 		fix24BInsertInvoice(e, i, fix24BPoison, cashierID, "cashier", shiftID)
 	}
-	code, body := e.get(cash, "/")
+	code, body := e.get(cash, "/hub")
 	if code != 200 {
-		t.Fatalf("GET /: status = %d, want 200 (body head %q)", code, truncate(body, 200))
+		t.Fatalf("GET /hub: status = %d, want 200 (body head %q)", code, truncate(body, 200))
 	}
 	if got := fix24BExtract(fix24BShiftSalesRe, body); got != money.ErrOverflow.Error() {
 		t.Fatalf("shift sales box = %q, want overflow message %q", got, money.ErrOverflow.Error())
@@ -135,9 +135,9 @@ func TestFix24B_HubNormalDayTotalsUnchanged(t *testing.T) {
 	adminID := fix23E2EAdminID(e)
 	fix24BInsertInvoice(e, 1, 10000, adminID, "admin", 0)
 	fix24BInsertInvoice(e, 2, 5000, adminID, "admin", 0)
-	code, body := e.get(admin, "/")
+	code, body := e.get(admin, "/hub")
 	if code != 200 {
-		t.Fatalf("GET /: status = %d, want 200 (body head %q)", code, truncate(body, 200))
+		t.Fatalf("GET /hub: status = %d, want 200 (body head %q)", code, truncate(body, 200))
 	}
 	if got := fix24BExtract(fix24BDaySalesRe, body); got != "150.00 ج.م" {
 		t.Fatalf("day sales box = %q, want %q", got, "150.00 ج.م")
@@ -160,9 +160,9 @@ func TestFix24B_HubNormalShiftTotalsUnchanged(t *testing.T) {
 	shiftID := fix24BOpenShift(e, cashierID, "cashier")
 	cash := e.cashierClient()
 	fix24BInsertInvoice(e, 1, 10000, cashierID, "cashier", shiftID)
-	code, body := e.get(cash, "/")
+	code, body := e.get(cash, "/hub")
 	if code != 200 {
-		t.Fatalf("GET /: status = %d, want 200 (body head %q)", code, truncate(body, 200))
+		t.Fatalf("GET /hub: status = %d, want 200 (body head %q)", code, truncate(body, 200))
 	}
 	if got := fix24BExtract(fix24BShiftSalesRe, body); got != "100.00 ج.م" {
 		t.Fatalf("shift sales box = %q, want %q", got, "100.00 ج.م")

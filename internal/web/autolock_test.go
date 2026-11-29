@@ -183,13 +183,13 @@ func TestAutoLockAfterIdle(t *testing.T) {
 	if err := e.st.SetSetting("auto_lock_minutes", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := e.get("/"); code != http.StatusOK {
-		t.Fatalf("fresh session GET / = %d, want 200", code)
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
+		t.Fatalf("fresh session GET /hub = %d, want 200", code)
 	}
 	e.backdate(2 * time.Minute)
-	code, loc, _ := e.get("/")
-	if code != http.StatusSeeOther || loc != "/lock?next=%2F" {
-		t.Fatalf("idle GET / = %d loc %q, want 303 to /lock?next=%%2F", code, loc)
+	code, loc, _ := e.get("/hub")
+	if code != http.StatusSeeOther || loc != "/lock?next=%2Fhub" {
+		t.Fatalf("idle GET /hub = %d loc %q, want 303 to /lock?next=%%2Fhub", code, loc)
 	}
 	code, _, body := e.get("/lock?next=/sales")
 	if code != http.StatusOK || !strings.Contains(body, "الشاشة مقفلة") {
@@ -200,7 +200,7 @@ func TestAutoLockAfterIdle(t *testing.T) {
 	}
 	// Leaving the lock page without unlocking: the next protected request
 	// must show the lock again (the app is never left open).
-	code, loc, _ = e.get("/")
+	code, loc, _ = e.get("/hub")
 	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("after leaving lock page, GET / = %d loc %q, want redirect to /lock", code, loc)
 	}
@@ -214,14 +214,14 @@ func TestAutoLockUnlockReturnsToNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.backdate(2 * time.Minute)
-	if code, _, _ := e.get("/"); code != http.StatusSeeOther {
-		t.Fatalf("expected locked, GET / = %d", code)
+	if code, _, _ := e.get("/hub"); code != http.StatusSeeOther {
+		t.Fatalf("expected locked, GET /hub = %d", code)
 	}
-	code, loc, _ := e.postForm(e.cash, "/lock", url.Values{"password": {lockCashierPass}, "next": {"/"}})
-	if code != http.StatusSeeOther || loc != "/" {
+	code, loc, _ := e.postForm(e.cash, "/lock", url.Values{"password": {lockCashierPass}, "next": {"/hub"}})
+	if code != http.StatusSeeOther || loc != "/hub" {
 		t.Fatalf("unlock POST = %d loc %q, want 303 to /", code, loc)
 	}
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("after unlock GET / = %d, want 200", code)
 	}
 	if e.sessionCount() != 2 {
@@ -238,7 +238,7 @@ func TestAutoLockFiveWrongPasswordsForceLogout(t *testing.T) {
 	}
 	e.backdate(2 * time.Minute)
 	for i := 1; i <= 4; i++ {
-		code, loc, body := e.postForm(e.cash, "/lock", url.Values{"password": {"wrong"}, "next": {"/"}})
+		code, loc, body := e.postForm(e.cash, "/lock", url.Values{"password": {"wrong"}, "next": {"/hub"}})
 		if code != http.StatusOK || !strings.Contains(body, "كلمة السر غير صحيحة") {
 			t.Fatalf("wrong attempt %d: status %d loc %q, want 200 with error", i, code, loc)
 		}
@@ -246,16 +246,16 @@ func TestAutoLockFiveWrongPasswordsForceLogout(t *testing.T) {
 			t.Fatalf("wrong attempt %d: remaining-attempts text missing", i)
 		}
 	}
-	code, loc, _ := e.postForm(e.cash, "/lock", url.Values{"password": {"wrong"}, "next": {"/"}})
+	code, loc, _ := e.postForm(e.cash, "/lock", url.Values{"password": {"wrong"}, "next": {"/hub"}})
 	if code != http.StatusSeeOther || loc != "/login" {
 		t.Fatalf("5th wrong attempt = %d loc %q, want 303 to /login", code, loc)
 	}
 	if e.sessionCount() != 1 {
 		t.Fatalf("after 5 failures sessions = %d, want 1 (only admin left)", e.sessionCount())
 	}
-	code, loc, _ = e.get("/")
+	code, loc, _ = e.get("/hub")
 	if code != http.StatusSeeOther || loc != "/login" {
-		t.Fatalf("after forced logout GET / = %d loc %q, want 303 to /login", code, loc)
+		t.Fatalf("after forced logout GET /hub = %d loc %q, want 303 to /login", code, loc)
 	}
 }
 
@@ -274,7 +274,7 @@ func TestAutoLockPerUserOverridesGlobal(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.backdate(2 * time.Minute)
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("global 1 + per-user 0: GET / = %d loc %q, want 303 to /lock (global wins)", code, loc)
 	}
 
@@ -291,7 +291,7 @@ func TestAutoLockPerUserOverridesGlobal(t *testing.T) {
 	lockLast[token] = time.Now()
 	lockStateMu.Unlock()
 	e.backdate(2 * time.Minute)
-	code, loc, _ := e.get("/")
+	code, loc, _ := e.get("/hub")
 	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("per-user 1 with global 0: GET / = %d loc %q, want redirect to /lock", code, loc)
 	}
@@ -312,7 +312,7 @@ func TestAutoLockGlobalZeroFallsBackToOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.backdate(2 * time.Hour)
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("global 0 + own 0: GET / = %d, want 200 (never lock)", code)
 	}
 	// No override: the 15-minute default applies.
@@ -320,7 +320,7 @@ func TestAutoLockGlobalZeroFallsBackToOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.backdate(2 * time.Hour)
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("global 0 + no override: GET / = %d loc %q, want 303 to /lock (15-min default)", code, loc)
 	}
 }
@@ -400,7 +400,7 @@ func TestAutoLockSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clearLockMemory()
-	code, loc, _ := e.get("/")
+	code, loc, _ := e.get("/hub")
 	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("after restart with 2-min-old activity, GET / = %d loc %q, want redirect to /lock", code, loc)
 	}
@@ -426,7 +426,7 @@ func TestAutoLockPersistsActivityThrottled(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clearLockMemory() // force a DB seed, so the persisted stamp is old
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("GET / = %d, want 200", code)
 	}
 	var got string
@@ -439,7 +439,7 @@ func TestAutoLockPersistsActivityThrottled(t *testing.T) {
 	if _, err := e.st.DB.Exec(`UPDATE Sessions SET LastActivity=? WHERE Token=?`, old, token); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("second GET / = %d, want 200", code)
 	}
 	_ = e.st.DB.QueryRow(`SELECT LastActivity FROM Sessions WHERE Token=?`, token).Scan(&got)
@@ -597,7 +597,7 @@ func TestAutoLockCartSurvivesLockRoundTrip(t *testing.T) {
 	e.backdate(2 * time.Minute)
 	code, loc, _ := e.get("/sales")
 	if code != http.StatusSeeOther || loc != "/lock?next=%2Fsales" {
-		t.Fatalf("idle GET /sales = %d loc %q, want 303 to /lock?next=%%2Fsales", code, loc)
+		t.Fatalf("idle GET /sales = %d loc %q, want 303 to /lock?next=%%2Fhubsales", code, loc)
 	}
 	code, loc, _ = e.postForm(e.cash, "/lock", url.Values{"password": {lockCashierPass}, "next": {"/sales"}})
 	if code != http.StatusSeeOther || loc != "/sales" {

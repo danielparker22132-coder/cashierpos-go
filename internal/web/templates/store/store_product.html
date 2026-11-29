@@ -1,0 +1,17 @@
+{{template "store-top" .}}
+{{if .Data.Product}}<div class="store-detail">
+  <h1>{{.Data.Product.Name}}</h1>
+  {{if .Data.Product.Category}}<p class="store-cat">{{.Data.Product.Category}}</p>{{end}}
+  <p>
+    {{if .Data.Product.IsOffer}}<span class="store-old-price num">{{egp .Data.Product.OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .Data.Product.DisplayPrice}}</span>
+  </p>
+  {{if .Data.Product.IsOffer}}<p><span class="store-offer">{{if .Data.Product.OfferName}}{{.Data.Product.OfferName}}{{else}}عرض خاص{{end}}</span></p>{{end}}
+  <p class="store-cat">متاح — {{.Data.Product.Unit}}</p>
+  <div class="store-actions">
+    <label>الكمية <input id="detail-qty" class="qty-input" type="number" min="1" max="1000" step="1" value="1"></label>
+    <button type="button" class="btn btn-primary" data-add-to-cart="{{.Data.Product.ID}}" data-add-to-cart-qty="detail-qty">أضف إلى السلة</button>
+    <a class="btn" href="/cart">عرض السلة</a>
+  </div>
+  <p><a href="/">عودة إلى المتجر</a></p>
+</div>{{else}}<p class="store-empty">المنتج غير موجود. <a href="/">عودة إلى المتجر</a></p>{{end}}
+{{template "store-bottom" .}}

@@ -1,0 +1,63 @@
+{{/* Store chrome (Lane A): the public storefront's own header/nav/footer.
+   Separate from chrome-top/chrome-bottom on purpose — store pages must
+   never render staff nav, staff bells, the 5 s bell poll, the auto-lock
+   heartbeat, or the beforeunload exit-confirm. Shares /static/style.css
+   (theme + centred-field rule) and the .form/.btn/.card/.alert classes. */}}
+{{define "store-top"}}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} — {{.StoreName}}</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Storefront-local styles: calm, mobile-first, no emoji. */
+.store-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:12px 0}
+.store-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.store-card h3{margin:0;font-size:16px}
+.store-card h3 a{color:var(--text)}
+.store-cat{color:var(--muted);font-size:13px}
+.store-price{font-size:20px;font-weight:600;color:var(--accent)}
+.store-old-price{color:var(--muted);text-decoration:line-through;font-size:14px}
+.store-offer{display:inline-block;font-size:12px;color:var(--accent);border:1px solid var(--accent);border-radius:8px;padding:2px 8px}
+.store-chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.store-chips a{border:1px solid var(--border);border-radius:999px;padding:6px 12px;color:var(--text);background:var(--surface)}
+.store-chips a.active{border-color:var(--accent);color:var(--accent);font-weight:600}
+.store-contact{color:var(--muted);font-size:13px}
+.store-totals{max-width:480px;margin:12px 0}
+.store-table-wrap{overflow-x:auto}
+.store-totals .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)}
+.store-totals .row.grand{font-weight:700;font-size:18px}
+.store-empty{color:var(--muted);text-align:center;padding:24px 0}
+.store-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.qty-input{width:90px}
+.store-detail{max-width:640px}
+@media (max-width:640px){
+  main{padding:12px}
+  table th,table td{padding:6px 4px;font-size:14px}
+  .store-cart-wrap .col-unit{display:none}
+}
+</style>
+</head>
+<body{{if .DarkMode}} class="dark"{{end}}>
+<header class="topbar">
+  <div class="brand">{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}كاشير بلس{{end}}</div>
+  {{if or .Data.Profile.Address .Data.Profile.Phone}}<div class="store-contact">{{if .Data.Profile.Address}}{{.Data.Profile.Address}}{{end}}{{if and .Data.Profile.Address .Data.Profile.Phone}} — {{end}}{{if .Data.Profile.Phone}}{{.Data.Profile.Phone}}{{end}}</div>{{end}}
+</header>
+{{if .Error}}<div class="alert err" role="alert">{{.Error}}</div>{{end}}
+{{if .Notice}}<div class="alert ok" role="status">{{.Notice}}</div>{{end}}
+<nav class="mainnav" aria-label="التنقل الرئيسي">
+  <a href="/"{{if eq .Data.ActiveNav "home"}} class="active"{{end}}>الرئيسية</a>
+  <a href="/cart"{{if eq .Data.ActiveNav "cart"}} class="active"{{end}}>السلة <span class="count num" id="cart-badge" hidden>0</span></a>
+  <a href="/login">دخول الموظفين</a>
+</nav>
+<main>
+{{end}}
+
+{{define "store-bottom"}}
+</main>
+<footer>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}كاشير بلس{{end}}{{if .Data.Profile.Address}} — {{.Data.Profile.Address}}{{end}}{{if .Data.Profile.Phone}} — {{.Data.Profile.Phone}}{{end}} · <a href="/login">دخول الموظفين</a></footer>
+<script src="/static/store.js" defer></script>
+</body>
+</html>
+{{end}}

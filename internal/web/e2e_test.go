@@ -164,7 +164,7 @@ func (e *e2eEnv) loginAs(username, password string) *http.Client {
 		e.t.Fatalf("login %s: want 303, got %d (loc %q) body=%q", username, st, loc, truncate(body, 300))
 	}
 	c := &http.Client{Jar: jar}
-	code, body := e.get(c, "/")
+	code, body := e.get(c, "/hub")
 	if code != http.StatusOK {
 		e.t.Fatalf("login %s: GET / after login = %d body=%q", username, code, truncate(body, 300))
 	}
@@ -442,12 +442,12 @@ func TestE2E_LoginAllRoles(t *testing.T) {
 	for _, r := range roles {
 		t.Run(r.user, func(t *testing.T) {
 			c := e.loginAs(r.user, r.pass)
-			code, body := e.get(c, "/")
+			code, body := e.get(c, "/hub")
 			if code != http.StatusOK {
-				t.Fatalf("GET / as %s: want 200, got %d", r.user, code)
+				t.Fatalf("GET /hub as %s: want 200, got %d", r.user, code)
 			}
 			if !strings.Contains(body, r.user) && !strings.Contains(body, "الرئيسية") {
-				t.Fatalf("GET / as %s: hub body does not look like the hub: %q", r.user, truncate(body, 200))
+				t.Fatalf("GET /hub as %s: hub body does not look like the hub: %q", r.user, truncate(body, 200))
 			}
 		})
 	}
@@ -471,20 +471,20 @@ func TestE2E_LoginWrongPasswordRejected(t *testing.T) {
 		t.Fatalf("unknown user: want 200 login page, got %d", code)
 	}
 	anon := newClient(t, false)
-	resp, err := anon.Get(e.base + "/")
+	resp, err := anon.Get(e.base + "/hub")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
-		t.Fatalf("after failed login, GET /: want 303 to /login, got %d loc %q", resp.StatusCode, resp.Header.Get("Location"))
+		t.Fatalf("after failed login, GET /hub: want 303 to /login, got %d loc %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
 
 func TestE2E_AnonymousRedirectedToLogin(t *testing.T) {
 	e := newEnv(t, false)
 	anon := newClient(t, false)
-	for _, p := range []string{"/", "/sales", "/products", "/shifts"} {
+	for _, p := range []string{"/hub", "/sales", "/products", "/shifts"} {
 		resp, err := anon.Get(e.base + p)
 		if err != nil {
 			t.Fatalf("GET %s: %v", p, err)
@@ -518,7 +518,7 @@ func TestE2E_AdminForcedPasswordChange(t *testing.T) {
 		t.Fatalf("admin/admin123: want 303 to /change-password?forced=1, got %d loc %q", st, loc)
 	}
 	// 2. No protected page opens before the change (hub + sales).
-	for _, p := range []string{"/", "/sales", "/products"} {
+	for _, p := range []string{"/hub", "/sales", "/products"} {
 		resp, err := c.Get(e.base + p)
 		if err != nil {
 			t.Fatalf("GET %s pre-change: %v", p, err)
@@ -549,9 +549,9 @@ func TestE2E_AdminForcedPasswordChange(t *testing.T) {
 	if code != http.StatusSeeOther {
 		t.Fatalf("correct change: want 303, got %d", code)
 	}
-	code, _ = e.get(c, "/")
+	code, _ = e.get(c, "/hub")
 	if code != http.StatusOK {
-		t.Fatalf("GET / after change: want 200, got %d", code)
+		t.Fatalf("GET /hub after change: want 200, got %d", code)
 	}
 	// 6. The old password no longer works.
 	st, _, _ = e.loginPOST(newClient(t, false), "admin", "admin123")

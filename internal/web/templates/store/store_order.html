@@ -1,0 +1,28 @@
+{{template "store-top" .}}
+{{if .Data.Order}}<h1>تم استلام طلبك</h1>
+<p>رقم الطلب: <span class="num">{{.Data.Order.ID}}</span></p>
+<p>الحالة: {{.Data.StatusAr}}</p>
+<p>الاسم: {{.Data.Order.CustomerName}}</p>
+<p>الهاتف: <span class="num" dir="ltr">{{.Data.Order.CustomerPhone}}</span></p>
+<p>عنوان التوصيل: {{.Data.Order.DeliveryAddress}} ({{.Data.Order.DeliveryZone}})</p>
+<div class="store-table-wrap">
+<table>
+  <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead>
+  <tbody>
+  {{range .Data.Items}}<tr><td>{{.Name}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{egp .UnitPrice}}</td><td class="num">{{egp .LineTotal}}</td></tr>{{end}}
+  </tbody>
+</table>
+</div>
+<div class="store-totals">
+  {{if gt .Data.PromoSaved 0}}<div class="row"><span>خصم العروض</span><span class="num">− {{egp .Data.PromoSaved}}</span></div>{{end}}
+  <div class="row"><span>أصناف الطلب</span><span class="num">{{egp .Data.ItemsTotal}}</span></div>
+  <div class="row"><span>رسوم التوصيل ({{.Data.Order.DeliveryZone}})</span><span class="num">{{if eq .Data.Order.DeliveryFee 0}}مجاني{{else}}{{egp .Data.Order.DeliveryFee}}{{end}}</span></div>
+  <div class="row grand"><span>الإجمالي</span><span class="num">{{egp .Data.Order.Total}}</span></div>
+</div>
+<p>طريقة الدفع: الدفع عند الاستلام (كاش).</p>
+<p><a href="/">عودة إلى المتجر</a></p>
+{{if .Data.Fresh}}<script>
+(function(){ try { localStorage.removeItem("cashierpos_cart"); } catch (e) {} })();
+</script>{{end}}
+{{else}}<p class="store-empty">الطلب غير موجود. <a href="/">عودة إلى المتجر</a></p>{{end}}
+{{template "store-bottom" .}}

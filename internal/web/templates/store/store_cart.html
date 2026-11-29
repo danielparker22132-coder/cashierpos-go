@@ -1,0 +1,12 @@
+{{template "store-top" .}}
+<h1>السلة</h1>
+<script>window.STORE_CATALOG = {{.Data.CatalogJSON}};</script>
+<div id="cart-root">
+  <p class="store-empty">جارٍ تحميل السلة…</p>
+</div>
+<div class="store-actions">
+  <a class="btn btn-primary" id="cart-checkout-btn" href="/checkout">إتمام الطلب</a>
+  <a class="btn" href="/">متابعة التسوق</a>
+</div>
+<p class="store-cat">الأسعار المعروضة استرشادية — الإجمالي النهائي يُحسب من الأسعار الحالية عند تأكيد الطلب.</p>
+{{template "store-bottom" .}}

@@ -174,6 +174,8 @@ func orderJSON(o *store.OnlineOrder) map[string]any {
 		"items": items, "total": int64(o.Total), "status": o.Status,
 		"payment_status": o.PaymentStatus, "payment_method": o.PaymentMethod,
 		"evidence_ref": o.EvidenceRef, "notes": o.Notes, "created_by": o.CreatedBy,
+		"delivery_address": o.DeliveryAddress, "delivery_zone": o.DeliveryZone,
+		"delivery_fee": int64(o.DeliveryFee),
 		"created_at": o.CreatedAt, "updated_at": o.UpdatedAt,
 	}
 }

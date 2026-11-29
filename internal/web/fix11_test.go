@@ -48,7 +48,7 @@ func TestFix11BellPollDoesNotRefreshIdleClock(t *testing.T) {
 
 	// A normal page request DOES refresh the clock (control).
 	e.backdate(30 * time.Second)
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("GET / = %d, want 200", code)
 	}
 	if age := e.stampAge(); age > 5*time.Second {
@@ -75,7 +75,7 @@ func TestFix11BellPollDoesNotRefreshIdleClock(t *testing.T) {
 	}
 	// ...and the poll must not resurrect the session: a page request
 	// after it still redirects to /lock.
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
 		t.Fatalf("after locked polls, GET / = %d loc %q, want redirect to /lock", code, loc)
 	}
 }

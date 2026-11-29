@@ -370,7 +370,7 @@ func TestParityHeartbeatKeepsActiveSessionAlive(t *testing.T) {
 	if code, _, _ := e.get("/api/activity"); code != http.StatusOK {
 		t.Fatalf("heartbeat after 50s idle = %d, want 200", code)
 	}
-	if code, _, _ := e.get("/"); code != http.StatusOK {
+	if code, _, _ := e.get("/hub"); code != http.StatusOK {
 		t.Fatalf("page after heartbeat = %d, want 200 (session kept alive)", code)
 	}
 	// Inactivity still locks on schedule: 2 min idle, the heartbeat
@@ -380,16 +380,16 @@ func TestParityHeartbeatKeepsActiveSessionAlive(t *testing.T) {
 	if code, _, _ := e.get("/api/activity"); code != 423 {
 		t.Fatalf("heartbeat when locked = %d, want 423", code)
 	}
-	code, loc, _ := e.get("/")
+	code, loc, _ := e.get("/hub")
 	if code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
-		t.Fatalf("idle GET / = %d loc %q, want 303 to /lock", code, loc)
+		t.Fatalf("idle GET /hub = %d loc %q, want 303 to /lock", code, loc)
 	}
 }
 
 // The layout ships the heartbeat script (and keeps the 5 s orders poll).
 func TestParityHeartbeatScriptInLayout(t *testing.T) {
 	e := newLockEnv(t)
-	_, _, body := e.get("/")
+	_, _, body := e.get("/hub")
 	if !strings.Contains(body, "/api/activity") {
 		t.Fatal("rendered page has no /api/activity heartbeat call")
 	}

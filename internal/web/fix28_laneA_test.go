@@ -24,7 +24,7 @@ func TestFix28LaneA_LogoutLinkHasNoConfirmGate(t *testing.T) {
 	e.seedUsers()
 	c := e.cashierClient()
 
-	for _, path := range []string{"/", "/sales"} {
+	for _, path := range []string{"/hub", "/sales"} {
 		code, body := e.get(c, path)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s: want 200, got %d", path, code)
@@ -49,8 +49,8 @@ func TestFix28LaneA_LogoutEndsSession(t *testing.T) {
 	e.seedUsers()
 	c := newClient(t, false)
 	st, loc, _ := e.loginPOST(c, "cashier", cashierPass)
-	if st != http.StatusSeeOther || loc != "/" {
-		t.Fatalf("login: want 303 to /, got %d loc %q", st, loc)
+	if st != http.StatusSeeOther || loc != "/hub" {
+		t.Fatalf("login: want 303 to /hub, got %d loc %q", st, loc)
 	}
 	// One live session row for cashier before logout.
 	var before int
@@ -99,7 +99,7 @@ func TestFix28LaneA_NormalFlowLoginLogoutLogin(t *testing.T) {
 	e := newEnv(t, false)
 	e.seedUsers()
 	c := e.cashierClient()
-	for _, path := range []string{"/", "/sales"} {
+	for _, path := range []string{"/hub", "/sales"} {
 		code, _ := e.get(c, path)
 		if code != http.StatusOK {
 			t.Fatalf("GET %s before logout: want 200, got %d", path, code)
@@ -114,7 +114,7 @@ func TestFix28LaneA_NormalFlowLoginLogoutLogin(t *testing.T) {
 	}
 	// Log back in with the same client; the hub must answer again.
 	c2 := e.cashierClient()
-	code, _ = e.get(c2, "/")
+	code, _ = e.get(c2, "/hub")
 	if code != http.StatusOK {
 		t.Fatalf("GET / after re-login: want 200, got %d", code)
 	}

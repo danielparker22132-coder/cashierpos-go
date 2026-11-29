@@ -130,12 +130,17 @@ func (s *Server) effectiveAutoLockMinutes(u *auth.User) int {
 // itself (a locked user must be able to reach it), login/logout, health
 // and static assets. /change-password is NOT exempt (FIX-3 L3): a locked
 // session must unlock before changing the password.
+// Lane A: the public storefront paths are exempt too, so an idle-expired
+// staff session browsing the store as a customer is not bounced to /lock.
 func lockExempt(path string) bool {
 	switch path {
-	case "/lock", "/login", "/logout", "/health":
+	case "/lock", "/login", "/logout", "/health", "/", "/store", "/cart", "/checkout":
 		return true
 	}
-	return strings.HasPrefix(path, "/static/")
+	if strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/store/") || strings.HasPrefix(path, "/api/store/") {
+		return true
+	}
+	return false
 }
 
 // lockNoRefresh reports whether an authenticated request must NOT
@@ -288,7 +293,8 @@ func (s *Server) isLocked(r *http.Request) bool {
 }
 
 // safeNext validates the ?next= return URL: only a same-site path is
-// accepted, everything else falls back to def ("/").
+// accepted, everything else falls back to def ("/hub" — the staff hub
+// moved off "/" when "/" became the public store, Lane A).
 func safeNext(r *http.Request, def string) string {
 	next := strings.TrimSpace(r.URL.Query().Get("next"))
 	if next == "" {
@@ -296,7 +302,7 @@ func safeNext(r *http.Request, def string) string {
 		next = strings.TrimSpace(r.FormValue("next"))
 	}
 	if def == "" {
-		def = "/"
+		def = "/hub"
 	}
 	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
 		return def
@@ -337,7 +343,7 @@ type lockPageData struct {
 
 func (s *Server) handleLockPage(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
-	next := safeNext(r, "/")
+	next := safeNext(r, "/hub")
 	// Visiting /lock while the session is NOT idle-expired means there is
 	// nothing to unlock (or locking is disabled): go back where we came
 	// from instead of showing a lock screen for an active session.
@@ -353,7 +359,7 @@ func (s *Server) handleLockPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLockUnlock(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
 	token := sessionToken(r)
-	next := safeNext(r, "/")
+	next := safeNext(r, "/hub")
 	password := r.FormValue("password")
 
 	var stored string

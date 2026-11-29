@@ -545,6 +545,9 @@ CREATE TABLE IF NOT EXISTS OnlineOrders (
 	PaymentMethod TEXT DEFAULT '',
 	EvidenceRef TEXT DEFAULT '',
 	Notes TEXT DEFAULT '',
+	DeliveryAddress TEXT DEFAULT '',
+	DeliveryZone TEXT DEFAULT '',
+	DeliveryFee INTEGER NOT NULL DEFAULT 0,
 	CreatedBy TEXT DEFAULT '',
 	CreatedAt TEXT,
 	UpdatedAt TEXT
@@ -591,6 +594,13 @@ func (s *Store) migrate() error {
 	// Additive migrations for databases created before a column existed.
 	// Errors are ignored when the column already exists.
 	_, _ = s.DB.Exec(`ALTER TABLE CustomerPayments ADD COLUMN PaymentMethod TEXT DEFAULT 'Cash'`)
+	// Storefront (Lane B): delivery fields on OnlineOrders. New DBs get
+	// them from the CREATE TABLE above; existing DBs gain them here —
+	// same additive-ALTER pattern as the other migrations (errors
+	// ignored when the column already exists).
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryAddress TEXT DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryZone TEXT DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN DeliveryFee INTEGER NOT NULL DEFAULT 0`)
 	// FIX-2 L1: structural CashBox classification (see the CashBox DDL).
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN AutoKind TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN RefInvoiceID INTEGER NOT NULL DEFAULT 0`)

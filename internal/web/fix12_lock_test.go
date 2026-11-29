@@ -84,8 +84,8 @@ func TestFix12BellPollVariantsDoNotRefreshIdleClock(t *testing.T) {
 	if code, _, body := e.get("/api/staff/orders/pending-evidence//"); code != 423 || !strings.Contains(body, `"locked":true`) {
 		t.Fatalf("locked double-slash poll = %d body %s, want 423 with locked:true", code, body)
 	}
-	if code, loc, _ := e.get("/"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
-		t.Fatalf("after locked trailing-slash poll, GET / = %d loc %q, want redirect to /lock", code, loc)
+	if code, loc, _ := e.get("/hub"); code != http.StatusSeeOther || !strings.HasPrefix(loc, "/lock?next=") {
+		t.Fatalf("after locked trailing-slash poll, GET /hub = %d loc %q, want redirect to /lock", code, loc)
 	}
 }
 
@@ -100,7 +100,7 @@ func TestFix12LockedTabNavigatesToLock(t *testing.T) {
 	if err := e.st.SetSetting("auto_lock_minutes", "1"); err != nil {
 		t.Fatal(err)
 	}
-	code, _, body := e.get("/")
+	code, _, body := e.get("/hub")
 	if code != http.StatusOK {
 		t.Fatalf("GET / = %d, want 200", code)
 	}

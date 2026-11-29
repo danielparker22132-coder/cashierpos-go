@@ -74,44 +74,52 @@ type OnlineOrderItem struct {
 
 // OnlineOrder is one row of OnlineOrders.
 type OnlineOrder struct {
-	ID            int64
-	CustomerName  string
-	CustomerPhone string
-	Items         []OnlineOrderItem
-	Total         money.Cents
-	Status        string
-	PaymentStatus string
-	PaymentMethod string
-	EvidenceRef   string
-	Notes         string
-	CreatedBy     string
-	CreatedAt     string
-	UpdatedAt     string
+	ID              int64
+	CustomerName    string
+	CustomerPhone   string
+	Items           []OnlineOrderItem
+	Total           money.Cents // grand total INCLUDING the delivery fee (DECISIONS Q2)
+	DeliveryAddress string
+	DeliveryZone    string
+	DeliveryFee     money.Cents // delivery fee alone, so staff see the split
+	Status          string
+	PaymentStatus   string
+	PaymentMethod   string
+	EvidenceRef     string
+	Notes           string
+	CreatedBy       string
+	CreatedAt       string
+	UpdatedAt       string
 }
 
 // OnlineOrderInput is the intake payload (CloudApi shape).
 type OnlineOrderInput struct {
-	CustomerName  string
-	CustomerPhone string
-	Items         []OnlineOrderItem
-	Total         money.Cents // 0 = compute from items; otherwise must match
-	Status        string      // "" = CREATED
-	PaymentStatus string      // "" = PENDING
-	PaymentMethod string
-	EvidenceRef   string // optional payment-proof reference
-	Notes         string
+	CustomerName    string
+	CustomerPhone   string
+	Items           []OnlineOrderItem
+	Total           money.Cents // 0 = compute from items; otherwise must match
+	DeliveryAddress string
+	DeliveryZone    string
+	DeliveryFee     money.Cents // stored as given; NOT added to Total here (staff intake prices items only)
+	Status          string      // "" = CREATED
+	PaymentStatus   string      // "" = PENDING
+	PaymentMethod   string
+	EvidenceRef     string // optional payment-proof reference
+	Notes           string
 }
 
 func scanOnlineOrder(row *sql.Row) (*OnlineOrder, error) {
 	var o OnlineOrder
 	var itemsJSON, createdAt, updatedAt sql.NullString
-	var total int64
+	var total, deliveryFee int64
 	if err := row.Scan(&o.ID, &o.CustomerName, &o.CustomerPhone, &itemsJSON, &total,
 		&o.Status, &o.PaymentStatus, &o.PaymentMethod, &o.EvidenceRef, &o.Notes,
+		&o.DeliveryAddress, &o.DeliveryZone, &deliveryFee,
 		&o.CreatedBy, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 	o.Total = money.Cents(total)
+	o.DeliveryFee = money.Cents(deliveryFee)
 	o.CreatedAt = createdAt.String
 	o.UpdatedAt = updatedAt.String
 	if itemsJSON.String != "" {
@@ -123,11 +131,12 @@ func scanOnlineOrder(row *sql.Row) (*OnlineOrder, error) {
 }
 
 const onlineOrderCols = `OrderID,CustomerName,CustomerPhone,ItemsJSON,TotalAmount,
-	Status,PaymentStatus,PaymentMethod,EvidenceRef,Notes,CreatedBy,CreatedAt,UpdatedAt`
+	Status,PaymentStatus,PaymentMethod,EvidenceRef,Notes,DeliveryAddress,DeliveryZone,DeliveryFee,CreatedBy,CreatedAt,UpdatedAt`
 
 // CreateOnlineOrder records an online order from the local intake API
-// (admin/manager only — the public storefront will call CloudApi when
-// sync lands; until then intake is staff-gated).
+// (admin/manager only). The public storefront does NOT call this — it
+// calls CreatePublicOnlineOrder (domain_storefront.go), which validates
+// against live products/prices/stock and records address/zone/fee.
 func (s *Store) CreateOnlineOrder(ctx context.Context, user *auth.User, in OnlineOrderInput) (*OnlineOrder, error) {
 	if err := rbac.Require(user.Role, rbac.PermManageOrders); err != nil {
 		return nil, err
@@ -189,11 +198,14 @@ func (s *Store) CreateOnlineOrder(ctx context.Context, user *auth.User, in Onlin
 	var o *OnlineOrder
 	err = s.Tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.Exec(`INSERT INTO OnlineOrders(CustomerName,CustomerPhone,ItemsJSON,
-			TotalAmount,Status,PaymentStatus,PaymentMethod,EvidenceRef,Notes,CreatedBy,CreatedAt,UpdatedAt)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			TotalAmount,Status,PaymentStatus,PaymentMethod,EvidenceRef,Notes,
+			DeliveryAddress,DeliveryZone,DeliveryFee,CreatedBy,CreatedAt,UpdatedAt)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			in.CustomerName, strings.TrimSpace(in.CustomerPhone), string(itemsJSON),
 			int64(in.Total), status, pay, strings.TrimSpace(in.PaymentMethod),
 			strings.TrimSpace(in.EvidenceRef), strings.TrimSpace(in.Notes),
+			strings.TrimSpace(in.DeliveryAddress), strings.TrimSpace(in.DeliveryZone),
+			int64(in.DeliveryFee),
 			user.UserName, now, now)
 		if err != nil {
 			return err
@@ -207,7 +219,10 @@ func (s *Store) CreateOnlineOrder(ctx context.Context, user *auth.User, in Onlin
 			Total: in.Total, Status: status, PaymentStatus: pay,
 			PaymentMethod: strings.TrimSpace(in.PaymentMethod),
 			EvidenceRef: strings.TrimSpace(in.EvidenceRef),
-			Notes: strings.TrimSpace(in.Notes), CreatedBy: user.UserName,
+			Notes: strings.TrimSpace(in.Notes),
+			DeliveryAddress: strings.TrimSpace(in.DeliveryAddress),
+			DeliveryZone:    strings.TrimSpace(in.DeliveryZone),
+			DeliveryFee:     in.DeliveryFee, CreatedBy: user.UserName,
 			CreatedAt: now, UpdatedAt: now}
 		return AuditTx(tx, user.ID, user.UserName, "إنشاء طلب أونلاين", "طلبات المتجر",
 			nil, 0, 0, in.CustomerName,
@@ -274,9 +289,10 @@ func (s *Store) ListOnlineOrders(ctx context.Context, user *auth.User, status st
 	for rows.Next() {
 		var o OnlineOrder
 		var itemsJSON, createdAt, updatedAt sql.NullString
-		var total int64
+		var total, deliveryFee int64
 		if err := rows.Scan(&o.ID, &o.CustomerName, &o.CustomerPhone, &itemsJSON, &total,
 			&o.Status, &o.PaymentStatus, &o.PaymentMethod, &o.EvidenceRef, &o.Notes,
+			&o.DeliveryAddress, &o.DeliveryZone, &deliveryFee,
 			&o.CreatedBy, &createdAt, &updatedAt); err != nil {
 			// FIX-26 R26-D-F1: never return the raw Scan error (it leaks
 			// column index/name); Arabic wrap, same pattern as
@@ -284,6 +300,7 @@ func (s *Store) ListOnlineOrders(ctx context.Context, user *auth.User, status st
 			return nil, fmt.Errorf("طلب أونلاين %d: بيانات غير صالحة", o.ID)
 		}
 		o.Total = money.Cents(total)
+		o.DeliveryFee = money.Cents(deliveryFee)
 		o.CreatedAt = createdAt.String
 		o.UpdatedAt = updatedAt.String
 		if itemsJSON.String != "" {
