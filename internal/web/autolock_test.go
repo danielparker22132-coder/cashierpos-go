@@ -597,7 +597,7 @@ func TestAutoLockCartSurvivesLockRoundTrip(t *testing.T) {
 	e.backdate(2 * time.Minute)
 	code, loc, _ := e.get("/sales")
 	if code != http.StatusSeeOther || loc != "/lock?next=%2Fsales" {
-		t.Fatalf("idle GET /sales = %d loc %q, want 303 to /lock?next=%%2Fhubsales", code, loc)
+		t.Fatalf("idle GET /sales = %d loc %q, want 303 to /lock?next=%%2Fsales", code, loc)
 	}
 	code, loc, _ = e.postForm(e.cash, "/lock", url.Values{"password": {lockCashierPass}, "next": {"/sales"}})
 	if code != http.StatusSeeOther || loc != "/sales" {

@@ -374,6 +374,15 @@ func (s *Server) handleStoreCheckoutSubmit(w http.ResponseWriter, r *http.Reques
 			fail("كمية غير صالحة في السلة — أعد إضافة المنتجات")
 			return
 		}
+		// F1 (review-1): the store sells piece goods only — no
+		// weighted products — and the cart preview accepts whole
+		// units only, so a fractional checkout qty (0.5 / 0.001 of
+		// a piece good) is refused here instead of silently
+		// creating a fractional-quantity order.
+		if q%money.OneUnit != 0 {
+			fail("الكمية يجب أن تكون عدداً صحيحاً من الوحدات")
+			return
+		}
 		items = append(items, store.OnlineOrderItem{ProductID: pid, Qty: q})
 	}
 	o, err := s.Store.CreatePublicOnlineOrder(r.Context(), store.PublicOnlineOrderInput{
@@ -536,6 +545,24 @@ func (s *Server) handleAPIStoreCartPreview(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		fail(err.Error())
 		return
+	}
+	// F2 (review-1): refuse over-stock carts in the preview, exactly
+	// as checkout does — otherwise the preview quotes a total for a
+	// cart checkout refuses. The error stays the same generic
+	// "not available" message as for a missing product and never
+	// names the stock quantity. Checked on the MERGED lines so a
+	// split cart (e.g. 500 + 499 of a 10-stock product) is caught too.
+	for _, ln := range merged {
+		ok, err := s.Store.StoreStockSufficient(r.Context(), ln.ProductID, ln.Qty)
+		if err != nil {
+			LogErr(r, err)
+			fail("تعذّر تقييم السلة — حاول مرة أخرى")
+			return
+		}
+		if !ok {
+			fail("منتج في السلة غير متاح — أعد إضافة المنتجات")
+			return
+		}
 	}
 	promo, err := s.Store.EvaluateOffers(r.Context(), merged)
 	if err != nil {

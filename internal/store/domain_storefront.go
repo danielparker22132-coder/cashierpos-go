@@ -250,6 +250,20 @@ func displayPriceForOffers(p *Product, offers []*Offer) (display, original money
 	return display, original, best, nil
 }
 
+// StoreStockSufficient is the store-side stock check for the public
+// cart preview (F2, review-1): it loads the product internally and
+// reports whether qty is in stock. It returns only a bool — never the
+// stock quantity — so a caller cannot leak it into a public response.
+// An unknown product id is an error (the preview treats it the same
+// generic way as a missing product).
+func (s *Store) StoreStockSufficient(ctx context.Context, id int64, qty money.Qty) (bool, error) {
+	p, err := loadProductDB(s.DB, id)
+	if err != nil {
+		return false, err
+	}
+	return qty <= p.Quantity, nil
+}
+
 // isExpiredStorefront mirrors the prepareSaleLines expiry rule
 // (domain_sales.go): any non-empty ExpiryDate (first 10 chars) strictly
 // before Today() blocks the sale. It does NOT check IsExpiryTracked —
@@ -388,7 +402,10 @@ func (s *Store) CreatePublicOnlineOrder(ctx context.Context, in PublicOnlineOrde
 			return nil, errors.New("المنتج نفد من المخزون")
 		}
 		if qty > p.Quantity {
-			return nil, fmt.Errorf("الكمية المطلوبة تتجاوز المخزون (%s)", money.FormatQty(p.Quantity))
+			// Generic on purpose: the public checkout error must
+			// never leak the stock quantity (same rule as the cart
+			// preview — F2, review-1).
+			return nil, errors.New("الكمية المطلوبة غير متاحة")
 		}
 		if isExpiredStorefront(p.ExpiryDate) {
 			exp := p.ExpiryDate
@@ -441,6 +458,16 @@ func (s *Store) CreatePublicOnlineOrder(ctx context.Context, in PublicOnlineOrde
 	grandTotal, err := money.AddChecked(itemsTotal, zone.Fee)
 	if err != nil {
 		return nil, err
+	}
+	// F1 (review-1): a public, unauthenticated order whose grand
+	// total is zero (or less) is refused — no free-order intent on
+	// the anonymous path. A 100% promo on a free-delivery zone, or a
+	// fractional qty whose gross is fully eaten by an invoice promo,
+	// must not land as a CREATED order. (A 100%-off cart on a PAID
+	// zone still pays the delivery fee, so its grand total is > 0
+	// and it is a real paid order.)
+	if grandTotal <= 0 {
+		return nil, errors.New("إجمالي الطلب الأونلاين يجب أن يكون أكبر من صفر")
 	}
 	itemsJSON, err := json.Marshal(items)
 	if err != nil {

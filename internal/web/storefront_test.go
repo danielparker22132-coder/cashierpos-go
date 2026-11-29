@@ -500,6 +500,101 @@ func TestStorefront_HubMoveRegressions(t *testing.T) {
 	}
 }
 
+// storefrontPreviewRaw posts a raw cart-preview body and returns the
+// HTTP status + raw response body (no Fatalf on non-200), so refusal
+// cases can assert the exact status and error text.
+func storefrontPreviewRaw(t *testing.T, e *e2eEnv, body string) (int, string) {
+	t.Helper()
+	resp, err := newClient(t, true).Post(e.base+"/api/store/cart-preview", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST cart-preview: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw)
+}
+
+// Fix-1 (review-1 R1-L1/R1-L2): fractional checkout qty refused,
+// 100%-off cart refused, preview over-qty refused with the generic
+// 400 (no stock quantity leaked), valid carts still preview + charge.
+func TestStorefront_Fix1_ZeroTotalAndPreviewStock(t *testing.T) {
+	e := newEnv(t, false)
+	ids := storefrontSeed(t, e)
+	tea := strconv.FormatInt(ids["tea"], 10)
+	sugar := strconv.FormatInt(ids["sugar"], 10)
+
+	checkoutForm := func(itemID, qty string) url.Values {
+		return url.Values{
+			"name": {"أحمد المتجر"}, "phone": {"01012345678"},
+			"address": {"شارع الجمهورية"}, "zone": {"ناجي حمادي"},
+			"item_id": {itemID}, "item_qty": {qty},
+		}
+	}
+	// Fractional qty: 0.5 and 0.001 of tea (stock 10) -> re-rendered
+	// form (200), no order created.
+	for _, qty := range []string{"0.5", "0.001"} {
+		st, loc := storefrontCheckout(t, e, checkoutForm(tea, qty))
+		if st != http.StatusOK {
+			t.Fatalf("fractional qty %s checkout: want re-rendered form 200, got %d (Location %q)", qty, st, loc)
+		}
+		if n := storefrontOrderCount(t, e); n != 0 {
+			t.Fatalf("fractional qty %s checkout created order %d, want 0 orders", qty, n)
+		}
+	}
+	// Preview over-qty: 999 x tea (stock 10) -> 400, generic error,
+	// no stock quantity anywhere in the body.
+	code, body := storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":999}],"zone":"ناجي حمادي"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("preview qty 999: want 400, got %d body=%q", code, truncate(body, 300))
+	}
+	var perr struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &perr); err != nil {
+		t.Fatalf("preview qty 999 decode: %v body=%q", err, truncate(body, 300))
+	}
+	if perr.OK || perr.Error != "منتج في السلة غير متاح — أعد إضافة المنتجات" {
+		t.Fatalf("preview qty 999 error = %q, want the generic not-available message", perr.Error)
+	}
+	for _, leaked := range []string{"10000", "999000", `"quantity"`, `"stock"`} {
+		if strings.Contains(body, leaked) {
+			t.Fatalf("preview qty 999 body leaks %q: %q", leaked, truncate(body, 300))
+		}
+	}
+	// Split over-qty (500 + 499 of a 10-stock product) is caught too:
+	// the check runs on merged lines.
+	code, body = storefrontPreviewRaw(t, e, `{"items":[{"product_id":`+tea+`,"qty":500},{"product_id":`+tea+`,"qty":499}],"zone":"ناجي حمادي"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("preview split over-qty 500+499: want 400, got %d body=%q", code, truncate(body, 300))
+	}
+
+	// Valid cart still previews 200 and charges the same total
+	// (preview grand == charged total).
+	p := storefrontPreview(t, e, ids["tea"], ids["sugar"])
+	if !p.OK || p.GrandTotal == nil || *p.GrandTotal != 3100 {
+		t.Fatalf("valid preview grand = %v, want 3100 (full=%+v)", p.GrandTotal, p)
+	}
+	st, loc := storefrontCheckout(t, e, storefrontCheckoutCart(ids["tea"], ids["sugar"]))
+	if st != http.StatusSeeOther {
+		t.Fatalf("valid checkout: want 303, got %d (Location %q)", st, loc)
+	}
+	if got := storefrontOrderTotal(t, e, storefrontOrderID(t, loc)); got != 3100 {
+		t.Fatalf("valid charged total = %d, want preview grand 3100", got)
+	}
+
+	// 100% product_pct on sugar, 1 whole unit, free zone -> refused,
+	// order count stays at the 1 valid order above.
+	storefrontOffer(t, e, "مجاني", "product_pct", "100", ids["sugar"])
+	st, loc = storefrontCheckout(t, e, checkoutForm(sugar, "1"))
+	if st != http.StatusOK {
+		t.Fatalf("100%%-off checkout: want re-rendered form 200, got %d (Location %q)", st, loc)
+	}
+	if n := storefrontOrderCount(t, e); n != 1 {
+		t.Fatalf("100%%-off checkout: order count = %d, want 1 (no new order)", n)
+	}
+}
+
 // (5) Promo-duration commit smoke check: the promo form still shows
 // the 1h/6h/12h/1d/2d/3d presets + the custom days/hours input.
 func TestStorefront_PromoDurationForm(t *testing.T) {

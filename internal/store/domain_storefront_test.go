@@ -370,10 +370,10 @@ func TestStorefront_CreatePublicOnlineOrder_Refusals(t *testing.T) {
 		{"zero qty", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: pid, Qty: 0}} }, "كمية غير صحيحة"},
 		{"expired product", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: expired, Qty: 1000}} }, "منتهي الصلاحية"},
 		{"out of stock", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: empty, Qty: 1000}} }, "نفد من المخزون"},
-		{"over qty", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: pid, Qty: 11000}} }, "تتجاوز المخزون"},
+		{"over qty", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: pid, Qty: 11000}} }, "الكمية المطلوبة غير متاحة"},
 		{"merged over qty", func(in *PublicOnlineOrderInput) {
 			in.Items = []OnlineOrderItem{{ProductID: pid, Qty: 6000}, {ProductID: pid, Qty: 6000}}
-		}, "تتجاوز المخزون"},
+		}, "الكمية المطلوبة غير متاحة"},
 		{"inactive product", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: inactive, Qty: 1000}} }, "غير موجود"},
 		{"weighted product", func(in *PublicOnlineOrderInput) { in.Items = []OnlineOrderItem{{ProductID: weighted, Qty: 1000}} }, "غير متاح في المتجر"},
 	}
@@ -395,6 +395,86 @@ func TestStorefront_CreatePublicOnlineOrder_Refusals(t *testing.T) {
 	}
 	if after != before {
 		t.Fatalf("refused orders stored %d rows, want %d (nothing stored)", after, before)
+	}
+}
+
+func TestStorefront_CreatePublicOnlineOrder_ZeroTotalRefused(t *testing.T) {
+	ctx := context.Background()
+
+	// F1 (review-1, R1-L1): a public order whose grand total is zero
+	// is refused and nothing is stored — no free-order intent on the
+	// anonymous path. The three live-proven shapes:
+	// (1) 100% product_pct on a free-delivery zone;
+	// (2) fractional qty whose gross is fully eaten by an invoice
+	//     promo (0.5 x 800 = 400, invoice-fixed 500 capped to 400);
+	// (3) the same 100%-off cart on a PAID zone still pays the
+	//     delivery fee, so its grand total is > 0 and it IS a real
+	//     paid order.
+	countOrders := func(s *Store) int {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM OnlineOrders`).Scan(&n); err != nil {
+			t.Fatalf("order count: %v", err)
+		}
+		return n
+	}
+
+	// (1) 100% off, Nag Hammadi (fee 0) -> refused.
+	s := testStore(t)
+	storefrontZones(t, s)
+	pid := storefrontProduct(t, s, "سكر", "مواد غذائية", 1000, 2000, 10000, "", false, true)
+	b1CreateOffer(t, s, OfferInput{Name: "مجاني", Type: OfferProductPct, Percent: 100, IsActive: true,
+		Targets: []OfferTarget{{TargetType: "product", TargetID: pid}}})
+	if _, err := s.CreatePublicOnlineOrder(ctx, storefrontOrderInput(pid, 1000)); err == nil || !strings.Contains(err.Error(), "أكبر من صفر") {
+		t.Fatalf("100%%-off order: err = %v, want containing \"أكبر من صفر\"", err)
+	}
+	if n := countOrders(s); n != 0 {
+		t.Fatalf("100%%-off order stored %d rows, want 0", n)
+	}
+
+	// (2) 0.5 x tea 800 with invoice-fixed 500 -> grand total 0 -> refused.
+	s = testStore(t)
+	storefrontZones(t, s)
+	tea := storefrontProduct(t, s, "شاي", "مشروبات", 500, 800, 10000, "", false, true)
+	b1CreateOffer(t, s, OfferInput{Name: "ثابت فاتورة", Type: OfferInvoiceFixed, Amount: 500, IsActive: true})
+	in := storefrontOrderInput(tea, 500) // 0.5 unit
+	if _, err := s.CreatePublicOnlineOrder(ctx, in); err == nil || !strings.Contains(err.Error(), "أكبر من صفر") {
+		t.Fatalf("fractional zero-total order: err = %v, want containing \"أكبر من صفر\"", err)
+	}
+	if n := countOrders(s); n != 0 {
+		t.Fatalf("fractional zero-total order stored %d rows, want 0", n)
+	}
+
+	// (3) 100% off on the PAID zone قنا (fee 1500) -> accepted,
+	// total is the delivery fee only.
+	s = testStore(t)
+	storefrontZones(t, s)
+	pid = storefrontProduct(t, s, "سكر", "مواد غذائية", 1000, 2000, 10000, "", false, true)
+	b1CreateOffer(t, s, OfferInput{Name: "مجاني", Type: OfferProductPct, Percent: 100, IsActive: true,
+		Targets: []OfferTarget{{TargetType: "product", TargetID: pid}}})
+	in = storefrontOrderInput(pid, 1000)
+	in.DeliveryZone = "قنا"
+	o, err := s.CreatePublicOnlineOrder(ctx, in)
+	if err != nil {
+		t.Fatalf("100%%-off paid-zone order should be accepted (fee only): %v", err)
+	}
+	if o.Total != 1500 || o.DeliveryFee != 1500 {
+		t.Fatalf("100%%-off paid-zone order total = %d fee = %d, want 1500/1500", o.Total, o.DeliveryFee)
+	}
+
+	// Fractional qty with a NONZERO total is still accepted at the
+	// store layer (same as the POS engine) — the whole-unit rule is
+	// a checkout-handler rule only (parent decision, F1 leg b), so
+	// 0.5 x sugar 2000 = 1000 here is a real order.
+	s = testStore(t)
+	storefrontZones(t, s)
+	pid = storefrontProduct(t, s, "سكر", "مواد غذائية", 1000, 2000, 10000, "", false, true)
+	o, err = s.CreatePublicOnlineOrder(ctx, storefrontOrderInput(pid, 500))
+	if err != nil {
+		t.Fatalf("fractional nonzero-total order at store layer: %v", err)
+	}
+	if o.Total != 1000 {
+		t.Fatalf("fractional nonzero-total order total = %d, want 1000", o.Total)
 	}
 }
 
