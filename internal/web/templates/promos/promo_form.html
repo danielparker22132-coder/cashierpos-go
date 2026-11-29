@@ -25,7 +25,8 @@
   <label>احصل على Y مجانًا — لـ «اشترِ واحصل مجانًا» <input name="free_y" value="{{index .Data "free_y"}}" placeholder="مثال: 1"></label>
   <label>يبدأ في <input type="datetime-local" name="start_at" value="{{if $o}}{{dateTimeLocal $o.StartAt}}{{end}}"></label>
   <label>ينتهي في <input type="datetime-local" name="end_at" value="{{if $o}}{{dateTimeLocal $o.EndAt}}{{end}}"></label>
-  <label>مدة العرض <select class="offer-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></label>
+  <label>مدة العرض <select class="offer-duration"><option value="">—</option><option value="1h">ساعة</option><option value="6h">6 ساعات</option><option value="12h">12 ساعة</option><option value="1d">يوم</option><option value="2d">يومين</option><option value="3d">3 أيام</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></label>
+  <label>مدة مخصصة <input type="number" class="offer-duration-custom" min="1" max="8760" step="1" placeholder="عدد"><select class="offer-duration-unit"><option value="d">أيام</option><option value="h">ساعات</option></select><span class="offer-duration-error" hidden></span></label>
   <label><input type="checkbox" name="is_active" value="1" {{if $o}}{{if $o.IsActive}}checked{{end}}{{else}}checked{{end}}> مفعّل</label>
 
   <h2>الأهداف</h2>
@@ -109,16 +110,18 @@
     var day = Math.min(d.getDate(), lastDay(ny, nm));
     return new Date(ny, nm, day);
   }
+  function pad2(n) {
+    var s = String(n);
+    if (s.length < 2) {
+      s = "0" + s;
+    }
+    return s;
+  }
   function fmt(d, end) {
-    var mm = String(d.getMonth() + 1);
-    if (mm.length < 2) {
-      mm = "0" + mm;
-    }
-    var dd = String(d.getDate());
-    if (dd.length < 2) {
-      dd = "0" + dd;
-    }
-    return d.getFullYear() + "-" + mm + "-" + dd + "T" + (end ? "23:59" : "00:00");
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" + (end ? "23:59" : "00:00");
+  }
+  function fmtFull(d) {
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
   }
   function clearComputed(input) {
     if (input.dataset && input.dataset.durationComputed) {
@@ -147,6 +150,154 @@
   if (!sel) {
     return;
   }
+  var customInput = document.querySelector(".offer-duration-custom");
+  var unitSel = document.querySelector(".offer-duration-unit");
+  var errEl = document.querySelector(".offer-duration-error");
+  function hideCustomError() {
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.hidden = true;
+    }
+  }
+  function showCustomError(msg) {
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    }
+  }
+  function customIsHours() {
+    return !!(unitSel && unitSel.value === "h");
+  }
+  function customMax() {
+    if (customIsHours()) {
+      return 8760;
+    }
+    return 365;
+  }
+  function resolveBase(form, isHours) {
+    var startInput = form.querySelector('input[name="start_at"]');
+    var today = new Date();
+    if (!startInput) {
+      return null;
+    }
+    if (!startInput.value) {
+      if (isHours) {
+        startInput.value = fmtFull(today);
+        return new Date(today.getFullYear(), today.getMonth(), today.getDate(), today.getHours(), today.getMinutes());
+      }
+      startInput.value = fmt(today);
+      return new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    }
+    var text = String(startInput.value).trim();
+    var dateTime = text.split("T");
+    if (dateTime.length < 2) {
+      dateTime = text.split(" ");
+    }
+    var parts = dateTime[0].split("-");
+    var y = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    var d = parseInt(parts[2], 10);
+    if (parts.length !== 3 || isNaN(y) || isNaN(m) || isNaN(d)) {
+      return null;
+    }
+    var check = new Date(y, m - 1, d);
+    if (check.getFullYear() !== y || check.getMonth() !== m - 1 || check.getDate() !== d) {
+      return null;
+    }
+    if (!isHours) {
+      return check;
+    }
+    var hh = 0;
+    var mm = 0;
+    if (dateTime.length > 1 && dateTime[1]) {
+      var timeParts = dateTime[1].split(":");
+      hh = parseInt(timeParts[0], 10);
+      mm = parseInt(timeParts[1], 10);
+      if (isNaN(hh) || isNaN(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        return null;
+      }
+    }
+    return new Date(y, m - 1, d, hh, mm);
+  }
+  function endForDays(base, n) {
+    return new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+  }
+  function endForHours(base, n) {
+    return new Date(base.getTime() + n * 60 * 60 * 1000);
+  }
+  function applyDuration(form, endInput, v) {
+    var last = v.charAt(v.length - 1);
+    var isHours = last === "h";
+    var base = resolveBase(form, isHours);
+    if (!base) {
+      return;
+    }
+    var target;
+    if (last === "m") {
+      target = addMonths(base, parseInt(v.slice(0, -1), 10));
+      endInput.value = fmt(target, true);
+    } else if (isHours) {
+      target = endForHours(base, parseInt(v.slice(0, -1), 10));
+      endInput.value = fmtFull(target);
+    } else {
+      var n = parseInt(v, 10);
+      if (last === "d") {
+        n = parseInt(v.slice(0, -1), 10);
+      }
+      target = endForDays(base, n);
+      endInput.value = fmt(target, true);
+    }
+    markComputed(endInput);
+  }
+  function resetCustom() {
+    if (customInput) {
+      customInput.value = "";
+    }
+    if (unitSel) {
+      unitSel.value = "d";
+    }
+    hideCustomError();
+  }
+  function applyCustom(requireValue) {
+    var form = sel.closest("form");
+    if (!form || !customInput) {
+      return;
+    }
+    var endInput = form.querySelector(endSel);
+    if (!endInput) {
+      return;
+    }
+    var msg = "أدخل عددًا صحيحًا موجبًا بحد أقصى 365 يومًا أو 8760 ساعة";
+    var raw = String(customInput.value == null ? "" : customInput.value).trim();
+    if (raw === "") {
+      if (requireValue) {
+        showCustomError(msg);
+      }
+      return;
+    }
+    if (!/^\d+$/.test(raw)) {
+      showCustomError(msg);
+      return;
+    }
+    var n = parseInt(raw, 10);
+    if (n < 1 || n > customMax()) {
+      showCustomError(msg);
+      return;
+    }
+    var isHours = customIsHours();
+    var base = resolveBase(form, isHours);
+    if (!base) {
+      return;
+    }
+    hideCustomError();
+    sel.value = "";
+    if (isHours) {
+      endInput.value = fmtFull(endForHours(base, n));
+    } else {
+      endInput.value = fmt(endForDays(base, n), true);
+    }
+    markComputed(endInput);
+  }
   var form0 = sel.closest("form");
   if (form0) {
     var end0 = form0.querySelector(endSel);
@@ -160,42 +311,28 @@
     if (!form) {
       return;
     }
-    var startInput = form.querySelector('input[name="start_at"]');
     var endInput = form.querySelector(endSel);
     if (!endInput) {
       return;
     }
     if (!v) {
       clearComputed(endInput);
+      resetCustom();
       return;
     }
-    var today = new Date();
-    var base = today;
-    if (startInput && !startInput.value) {
-      startInput.value = fmt(today);
-    }
-    if (startInput && startInput.value) {
-      var fmtDatePart = startInput.value.trim().split("T")[0].split(" ")[0];
-      var parts = fmtDatePart.split("-");
-      var y = parseInt(parts[0], 10);
-      var m = parseInt(parts[1], 10);
-      var d = parseInt(parts[2], 10);
-      var parsed = new Date(y, m - 1, d);
-      if (parts.length === 3 && !isNaN(parsed.getTime()) && parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d) {
-        base = parsed;
-      } else {
-        return;
-      }
-    }
-    var target;
-    if (v.charAt(v.length - 1) === "m") {
-      target = addMonths(base, parseInt(v.slice(0, -1), 10));
-    } else {
-      target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + parseInt(v, 10));
-    }
-    endInput.value = fmt(target, true);
-    markComputed(endInput);
+    resetCustom();
+    applyDuration(form, endInput, v);
   });
+  if (customInput) {
+    customInput.addEventListener("change", function () {
+      applyCustom(true);
+    });
+  }
+  if (unitSel) {
+    unitSel.addEventListener("change", function () {
+      applyCustom(false);
+    });
+  }
 })();
 </script>
 {{template "chrome-bottom" .}}

@@ -44,6 +44,14 @@ var expiryDurationOptions = []string{
 	`value="3m">3 شهور`, `value="6m">6 شهور`, `value="12m">سنة`, `value="24m">سنتين`,
 }
 
+// promoDurationOptions is expiryDurationOptions plus the promo-only
+// day/hour presets (1d/2d/3d, 1h/6h/12h); the product and purchase
+// forms keep the original 8 options.
+var promoDurationOptions = append(append([]string{}, expiryDurationOptions...),
+	`value="1d">يوم`, `value="2d">يومين`, `value="3d">3 أيام`,
+	`value="1h">ساعة`, `value="6h">6 ساعات`, `value="12h">12 ساعة`,
+)
+
 // expiryRefTo is the independent reference: from + duration, months
 // clamped to the target month's last day (31 Jan + 1m -> 28 Feb).
 func expiryRefTo(from time.Time, d expiryDuration) string {
@@ -69,6 +77,14 @@ type expiryScenario struct {
 	To         string `json:"to"`
 	ToComputed bool   `json:"toComputed"`
 	FireInput  bool   `json:"fireInput"`
+	// Custom, CustomUnit and FireCustom/FireUnit drive the promo
+	// custom-duration controls: Custom is the typed number,
+	// CustomUnit its unit ("d" or "h"); FireCustom fires the number
+	// input's change handler, FireUnit the unit select's.
+	Custom     string `json:"custom"`
+	CustomUnit string `json:"customUnit"`
+	FireCustom bool   `json:"fireCustom"`
+	FireUnit   bool   `json:"fireUnit"`
 	// Row, when set, runs the scenario against that purchase-form row
 	// (row-scoped select + row-scoped from/to inputs). When nil the
 	// scenario runs against the single-form inputs (product, promo).
@@ -80,6 +96,15 @@ type expiryResult struct {
 	From       string         `json:"from"`
 	To         string         `json:"to"`
 	ToComputed bool           `json:"toComputed"`
+	// Sel is the preset select's value after the scenario (a valid
+	// custom pick resets it to ""); Custom/CustomUnit are the custom
+	// controls' values afterwards; CustomError is the visible custom
+	// error text ("" when hidden) with CustomErrorHidden its flag.
+	Sel               string         `json:"sel"`
+	Custom            string         `json:"custom"`
+	CustomUnit        string         `json:"customUnit"`
+	CustomError       string         `json:"customError"`
+	CustomErrorHidden bool           `json:"customErrorHidden"`
 	// Rows snapshots all 5 purchase rows' from/to/flag after the
 	// scenario, so a test can prove one row's pick/clear left the
 	// other rows untouched.
@@ -105,7 +130,7 @@ function makeInput() {
 // Form-level inputs, used by the single-form scripts (product, promo):
 // their handler resolves start/end through sel.closest("form").
 var inputs = {};
-['input[name="expiry"]', 'input[name="valid_from"]', 'input[name="expiry_date"]', 'input[name="expiry_from"]', 'input[name="start_at"]', 'input[name="end_at"]'].forEach(function (n) { inputs[n] = makeInput(); });
+['input[name="expiry"]', 'input[name="valid_from"]', 'input[name="expiry_date"]', 'input[name="expiry_from"]', 'input[name="start_at"]', 'input[name="end_at"]', '.offer-duration-custom', '.offer-duration-unit', '.offer-duration-error'].forEach(function (n) { inputs[n] = makeInput(); });
 var formContainer = { querySelector: function (sel) { return inputs[sel] || null; } };
 // Row-scoped inputs for the purchase form: one from/to pair per row,
 // resolved through sel.closest("tr"). The old harness stubbed
@@ -147,6 +172,9 @@ function rowState(r) {
   var ti = rows[r]._inputs['input[name="expiry"]'];
   return { duration: '', from: fi.value, to: ti.value, toComputed: !!(ti.dataset && ti.dataset.durationComputed) };
 }
+var customInput = inputs['.offer-duration-custom'];
+var unitSel = inputs['.offer-duration-unit'];
+var errorEl = inputs['.offer-duration-error'];
 var out = scenarios.map(function (sc) {
   var fromInput, toInput, sel;
   if (sc.row != null) {
@@ -161,10 +189,16 @@ var out = scenarios.map(function (sc) {
   fromInput.value = sc.from || '';
   toInput.value = sc.to || '';
   toInput.dataset = sc.toComputed ? { durationComputed: '1' } : {};
+  customInput.value = (sc.custom == null ? '' : sc.custom);
+  unitSel.value = sc.customUnit || 'd';
+  errorEl.textContent = '';
+  errorEl.hidden = true;
   if (sc.fireInput) { toInput._fire('input'); }
   sel.value = sc.duration;
-  sel._handler.call(sel);
-  var res = { duration: sc.duration, from: fromInput.value, to: toInput.value, toComputed: !!(toInput.dataset && toInput.dataset.durationComputed) };
+  if (sc.fireCustom) { customInput._fire('change'); }
+  else if (sc.fireUnit) { unitSel._fire('change'); }
+  else { sel._handler.call(sel); }
+  var res = { duration: sc.duration, from: fromInput.value, to: toInput.value, toComputed: !!(toInput.dataset && toInput.dataset.durationComputed), sel: sel.value, custom: customInput.value, customUnit: unitSel.value, customError: errorEl.textContent || '', customErrorHidden: !!errorEl.hidden };
   res.rows = [];
   for (var r = 0; r < 5; r++) { res.rows.push(rowState(r)); }
   return res;
@@ -427,7 +461,7 @@ func TestExpiryRules_PromoDurationJS(t *testing.T) {
 			t.Fatalf("promo form lacks %q", want)
 		}
 	}
-	for _, want := range expiryDurationOptions {
+	for _, want := range promoDurationOptions {
 		if !strings.Contains(body, want) {
 			t.Fatalf("promo form lacks duration option %q", want)
 		}
@@ -452,6 +486,239 @@ func TestExpiryRules_PromoDurationJS(t *testing.T) {
 	res2 := expiryRunJS(t, script, scs2)
 	if res2[0].From != "2026-01-15 10:00:00" || res2[0].To != "2026-02-15T23:59" {
 		t.Fatalf("promo start with time part: got from=%q to=%q, want from=2026-01-15 10:00:00 to=2026-02-15T23:59", res2[0].From, res2[0].To)
+	}
+}
+
+// promoDayHourRefTo is the independent reference for the promo-only
+// day/hour presets: days end at 23:59 of the target date, hours are
+// exact to the minute from the full start date+time.
+func promoDayHourRefTo(from time.Time, days, hours int) string {
+	if hours > 0 {
+		return from.Add(time.Duration(hours) * time.Hour).Format("2006-01-02T15:04")
+	}
+	return from.AddDate(0, 0, days).Format("2006-01-02") + "T23:59"
+}
+
+func TestExpiryRules_PromoDurationDaysHours(t *testing.T) {
+	e, admin, _, _ := fix25BEnv(t)
+	code, body := e.get(admin, "/promotions/new")
+	if code != http.StatusOK {
+		t.Fatalf("GET /promotions/new: status = %d, want 200", code)
+	}
+	script := expiryExtractScript(t, body, "offer-duration")
+	if strings.Contains(script, "//") {
+		t.Fatalf("promo duration script contains a // comment marker")
+	}
+	fromSel := `input[name="start_at"]`
+	toSel := `input[name="end_at"]`
+	from := "2026-01-15T10:30"
+	type dh struct {
+		value string
+		days  int
+		hours int
+	}
+	cases := []dh{
+		{"1d", 1, 0}, {"2d", 2, 0}, {"3d", 3, 0},
+		{"1h", 0, 1}, {"6h", 0, 6}, {"12h", 0, 12},
+	}
+	var scs []expiryScenario
+	for _, c := range cases {
+		scs = append(scs, expiryScenario{Duration: c.value, From: from, FromSel: fromSel, ToSel: toSel})
+	}
+	base, err := time.ParseInLocation("2006-01-02T15:04", from, time.Local)
+	if err != nil {
+		t.Fatalf("parse from %q: %v", from, err)
+	}
+	results := expiryRunJS(t, script, scs)
+	for i, c := range cases {
+		wantTo := promoDayHourRefTo(base, c.days, c.hours)
+		if results[i].From != from || results[i].To != wantTo {
+			t.Fatalf("promo duration %q from %q: got from=%q to=%q, want from=%q to=%q",
+				c.value, from, results[i].From, results[i].To, from, wantTo)
+		}
+		if !results[i].ToComputed {
+			t.Fatalf("promo duration %q: end not marked computed", c.value)
+		}
+	}
+	// Non-circular pins: hour cases are exact to the minute, day
+	// cases end at 23:59 of the target date.
+	if results[3].To != "2026-01-15T11:30" {
+		t.Fatalf("promo 1h from 10:30: to = %q, want 2026-01-15T11:30", results[3].To)
+	}
+	if results[5].To != "2026-01-15T22:30" {
+		t.Fatalf("promo 12h from 10:30: to = %q, want 2026-01-15T22:30", results[5].To)
+	}
+	if results[0].To != "2026-01-16T23:59" {
+		t.Fatalf("promo 1d from 2026-01-15: to = %q, want 2026-01-16T23:59", results[0].To)
+	}
+
+	// Hour picks cross midnight and month boundaries exactly.
+	scs = []expiryScenario{
+		{Duration: "12h", From: "2026-01-15T18:00", FromSel: fromSel, ToSel: toSel},
+		{Duration: "12h", From: "2026-01-31T20:00", FromSel: fromSel, ToSel: toSel},
+		{Duration: "1h", From: "2026-01-31T23:30", FromSel: fromSel, ToSel: toSel},
+		{Duration: "6h", From: "2026-02-28T22:00", FromSel: fromSel, ToSel: toSel},
+	}
+	wantTos := []string{"2026-01-16T06:00", "2026-02-01T08:00", "2026-02-01T00:30", "2026-03-01T04:00"}
+	results = expiryRunJS(t, script, scs)
+	for i, wantTo := range wantTos {
+		if results[i].To != wantTo {
+			t.Fatalf("promo hour boundary case %d (from %q dur %q): got to=%q, want %q",
+				i, scs[i].From, scs[i].Duration, results[i].To, wantTo)
+		}
+	}
+
+	// Empty start: day picks fill today 00:00 (existing rule);
+	// hour picks fill now (current time, minute precision).
+	today := time.Now()
+	scs = []expiryScenario{
+		{Duration: "2d", From: "", FromSel: fromSel, ToSel: toSel},
+		{Duration: "6h", From: "", FromSel: fromSel, ToSel: toSel},
+	}
+	results = expiryRunJS(t, script, scs)
+	todayStr := today.Format("2006-01-02") + "T00:00"
+	wantDayTo := expiryRefTo(today, expiryDuration{value: "2d", days: 2}) + "T23:59"
+	if results[0].From != todayStr || results[0].To != wantDayTo {
+		t.Fatalf("promo empty-start 2d: got from=%q to=%q, want from=%s to=%s", results[0].From, results[0].To, todayStr, wantDayTo)
+	}
+	gotFrom, err := time.ParseInLocation("2006-01-02T15:04", results[1].From, time.Local)
+	if err != nil {
+		t.Fatalf("promo empty-start 6h: from %q does not parse: %v", results[1].From, err)
+	}
+	if diff := time.Since(gotFrom); diff < 0 || diff > 2*time.Minute {
+		t.Fatalf("promo empty-start 6h: from %q is %v from now, want within 2 minutes", results[1].From, diff)
+	}
+	if results[1].To != gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04") {
+		t.Fatalf("promo empty-start 6h: got to=%q, want from+6h = %q", results[1].To, gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04"))
+	}
+}
+
+// promoCustomErrorMsg is the exact Arabic refusal shown for an
+// invalid custom duration (empty, zero, negative, non-integer, or
+// over the bound: 365 days / 8760 hours).
+const promoCustomErrorMsg = "أدخل عددًا صحيحًا موجبًا بحد أقصى 365 يومًا أو 8760 ساعة"
+
+func TestExpiryRules_PromoCustomDuration(t *testing.T) {
+	e, admin, _, _ := fix25BEnv(t)
+	code, body := e.get(admin, "/promotions/new")
+	if code != http.StatusOK {
+		t.Fatalf("GET /promotions/new: status = %d, want 200", code)
+	}
+	for _, want := range []string{
+		`class="offer-duration-custom"`,
+		`type="number"`,
+		`class="offer-duration-unit"`,
+		`value="d">أيام`,
+		`value="h">ساعات`,
+		`class="offer-duration-error"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("promo form lacks custom duration control %q", want)
+		}
+	}
+	script := expiryExtractScript(t, body, "offer-duration")
+	if strings.Contains(script, "//") {
+		t.Fatalf("promo duration script contains a // comment marker")
+	}
+	fromSel := `input[name="start_at"]`
+	toSel := `input[name="end_at"]`
+	from := "2026-01-15T10:30"
+
+	// Valid custom fills: days end 23:59, hours exact to the minute.
+	// The last case fires the unit select's change, not the number's.
+	scs := []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "3", CustomUnit: "h", FireCustom: true},
+		{Duration: "", From: "2026-01-15T18:00", FromSel: fromSel, ToSel: toSel, Custom: "12", CustomUnit: "h", FireCustom: true},
+		{Duration: "", From: "2026-01-31T22:00", FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "h", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "4", CustomUnit: "h", FireUnit: true},
+	}
+	wantTos := []string{"2026-01-20T23:59", "2026-01-15T13:30", "2026-01-16T06:00", "2026-02-01T03:00", "2026-01-15T14:30"}
+	results := expiryRunJS(t, script, scs)
+	for i, wantTo := range wantTos {
+		got := results[i]
+		if got.To != wantTo || !got.ToComputed || got.Sel != "" || got.CustomError != "" || !got.CustomErrorHidden {
+			t.Fatalf("custom case %d: got to=%q computed=%v sel=%q err=%q errHidden=%v, want to=%s computed=true sel empty, no error",
+				i, got.To, got.ToComputed, got.Sel, got.CustomError, got.CustomErrorHidden, wantTo)
+		}
+	}
+
+	// Bounds are inclusive: 365 days and 8760 hours both fill.
+	scs = []expiryScenario{
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "365", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, Custom: "8760", CustomUnit: "h", FireCustom: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[0].To != "2027-01-15T23:59" {
+		t.Fatalf("custom 365d: got to=%q, want 2027-01-15T23:59", results[0].To)
+	}
+	if results[1].To != "2027-01-15T10:30" {
+		t.Fatalf("custom 8760h: got to=%q, want 2027-01-15T10:30", results[1].To)
+	}
+
+	// Preset and custom clear each other visibly.
+	scs = []expiryScenario{
+		// Valid custom clears a picked preset.
+		{Duration: "7", From: from, FromSel: fromSel, ToSel: toSel, Custom: "2", CustomUnit: "d", FireCustom: true},
+		// Picking a preset clears the custom value and resets the unit to days.
+		{Duration: "7", From: from, FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "h"},
+		// Picking "—" clears a computed end and the custom value.
+		{Duration: "", From: from, FromSel: fromSel, ToSel: toSel, To: "2026-01-20T23:59", ToComputed: true, Custom: "5", CustomUnit: "h"},
+	}
+	results = expiryRunJS(t, script, scs)
+	if results[0].To != "2026-01-17T23:59" || results[0].Sel != "" {
+		t.Fatalf("custom clears preset: got to=%q sel=%q, want to=2026-01-17T23:59 sel empty", results[0].To, results[0].Sel)
+	}
+	if results[1].To != "2026-01-22T23:59" || results[1].Custom != "" || results[1].CustomUnit != "d" || results[1].CustomError != "" {
+		t.Fatalf("preset clears custom: got to=%q custom=%q unit=%q err=%q, want to=2026-01-22T23:59 custom empty unit=d no error",
+			results[1].To, results[1].Custom, results[1].CustomUnit, results[1].CustomError)
+	}
+	if results[2].To != "" || results[2].Custom != "" || results[2].CustomUnit != "d" {
+		t.Fatalf("preset empty clears custom: got to=%q custom=%q unit=%q, want to empty custom empty unit=d", results[2].To, results[2].Custom, results[2].CustomUnit)
+	}
+
+	// Invalid custom input refuses: end, start and preset untouched,
+	// and the Arabic message is shown.
+	invalid := []struct{ custom, unit string }{
+		{"0", "d"}, {"-3", "d"}, {"", "d"}, {"2.5", "d"},
+		{"400", "d"}, {"9000", "h"}, {"abc", "h"}, {"1.5", "h"},
+	}
+	scs = nil
+	for _, inv := range invalid {
+		scs = append(scs, expiryScenario{Duration: "7", From: from, FromSel: fromSel, ToSel: toSel, To: "2026-03-01T10:00", Custom: inv.custom, CustomUnit: inv.unit, FireCustom: true})
+	}
+	results = expiryRunJS(t, script, scs)
+	for i, inv := range invalid {
+		got := results[i]
+		if got.To != "2026-03-01T10:00" || got.From != from || got.Sel != "7" ||
+			got.CustomError != promoCustomErrorMsg || got.CustomErrorHidden {
+			t.Fatalf("invalid custom %q %s: got to=%q from=%q sel=%q err=%q errHidden=%v, want end/from/preset untouched + %q shown",
+				inv.custom, inv.unit, got.To, got.From, got.Sel, got.CustomError, got.CustomErrorHidden, promoCustomErrorMsg)
+		}
+	}
+
+	// Empty start with a custom pick: days fill today 00:00,
+	// hours fill now (minute precision, same tolerance as presets).
+	today := time.Now()
+	scs = []expiryScenario{
+		{Duration: "", From: "", FromSel: fromSel, ToSel: toSel, Custom: "5", CustomUnit: "d", FireCustom: true},
+		{Duration: "", From: "", FromSel: fromSel, ToSel: toSel, Custom: "6", CustomUnit: "h", FireCustom: true},
+	}
+	results = expiryRunJS(t, script, scs)
+	todayStr := today.Format("2006-01-02") + "T00:00"
+	wantDayTo := expiryRefTo(today, expiryDuration{value: "5d", days: 5}) + "T23:59"
+	if results[0].From != todayStr || results[0].To != wantDayTo {
+		t.Fatalf("custom empty-start 5d: got from=%q to=%q, want from=%s to=%s", results[0].From, results[0].To, todayStr, wantDayTo)
+	}
+	gotFrom, err := time.ParseInLocation("2006-01-02T15:04", results[1].From, time.Local)
+	if err != nil {
+		t.Fatalf("custom empty-start 6h: from %q does not parse: %v", results[1].From, err)
+	}
+	if diff := time.Since(gotFrom); diff < 0 || diff > 2*time.Minute {
+		t.Fatalf("custom empty-start 6h: from %q is %v from now, want within 2 minutes", results[1].From, diff)
+	}
+	if results[1].To != gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04") {
+		t.Fatalf("custom empty-start 6h: got to=%q, want from+6h = %q", results[1].To, gotFrom.Add(6*time.Hour).Format("2006-01-02T15:04"))
 	}
 }
 
