@@ -95,15 +95,17 @@ type StoreProduct struct {
 }
 
 // ListStoreProducts returns the public catalog: fresh DB read per call
-// (no cache). Filters: active only, in stock (Quantity > 0), not
-// expired (ExpiryDate == "" or >= Today()), weighted (scale) products
-// excluded (DECISIONS Q6 — v1 has no kg pricing). Ordered by name, as
+// (no cache). Filters: active only, not expired (ExpiryDate == "" or
+// >= Today()), weighted (scale) products excluded (DECISIONS Q6 — v1
+// has no kg pricing). Stock-0 products ARE included (F11, fix lane
+// FA): they render «نفذت الكمية» + a disabled Add button; checkout
+// still refuses them (CreatePublicOnlineOrder). Ordered by name, as
 // ListProducts is.
 func (s *Store) ListStoreProducts(ctx context.Context) ([]*StoreProduct, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT ProductID,ProductName,Category,Unit,RetailPrice,
 		ImageURL,Barcode,Quantity,MinQuantity
 		FROM Products
-		WHERE IsActive=1 AND IsWeighted=0 AND Quantity>0
+		WHERE IsActive=1 AND IsWeighted=0
 			AND (ExpiryDate IS NULL OR ExpiryDate='' OR substr(ExpiryDate,1,10)>=?)
 		ORDER BY ProductName`, Today())
 	if err != nil {

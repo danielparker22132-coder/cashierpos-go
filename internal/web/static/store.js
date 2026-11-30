@@ -35,7 +35,21 @@
     updateBadge();
   }
   function cartCount() {
-    return loadCart().reduce(function (n, it) { return n + it.qty; }, 0);
+    var cart = loadCart();
+    // FB F-23: the badge must agree with the drawer/cart, which only
+    // render known catalog ids — but only when a catalog is actually
+    // loaded on the page. window.STORE_CATALOG is embedded on home /
+    // cart / checkout (full on cart/checkout, shown-set on home); the
+    // detail page embeds NO catalog, so catalogMap there is only a
+    // one-product DOM fallback and must NOT filter the badge (it would
+    // hide every other real cart line). No embedded catalog at all
+    // (order/policy pages) counts everything, as before.
+    var embedded = window.STORE_CATALOG;
+    if (!embedded || embedded.length === 0) {
+      return cart.reduce(function (n, it) { return n + it.qty; }, 0);
+    }
+    var catalog = catalogMap();
+    return cart.reduce(function (n, it) { return catalog[it.id] ? n + it.qty : n; }, 0);
   }
   function updateBadge() {
     var badge = byId("cart-badge");
@@ -53,6 +67,22 @@
   function escapeHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  // FB F-22: #store-error was dead UI — nothing ever unhid it. A
+  // store JS failure during initialisation (or any later uncaught
+  // script error on the page) now shows it, and the retry button is
+  // (re)wired here so it works even if the failure happened before
+  // the normal wiring below ran. Resource errors (failed images)
+  // carry no message and are ignored.
+  function showStoreError() {
+    var panel = byId("store-error");
+    if (!panel) { return; }
+    panel.hidden = false;
+    var retry = byId("store-retry");
+    if (retry) { retry.onclick = function () { window.location.reload(); }; }
+  }
+  window.addEventListener("error", function (ev) {
+    if (ev && (ev.message || ev.error)) { showStoreError(); }
+  });
   function toast(msg, isErr) {
     var box = byId("store-toasts");
     if (!box) { return; }
@@ -78,6 +108,28 @@
       var id = parseInt(card.getAttribute("data-product-id"), 10);
       if (!id || map[id]) { return; }
       var d = card.dataset || {};
+      var stockVal = d.stockQty ? parseInt(d.stockQty, 10) : null;
+      // FB F-13: the detail div carries no data-stock-qty, and the
+      // detail page embeds no STORE_CATALOG — the only stock source on
+      // that page is the rendered stock line ("متوفر الآن (10 متوفرة)").
+      // Parse it so the detail stepper / add-to-cart see the real cap.
+      if (stockVal === null || isNaN(stockVal)) {
+        stockVal = null;
+        var stockLine = document.querySelector('.store-stock[data-product-id="' + id + '"] .store-stock-text');
+        if (stockLine) {
+          var sm = stockLine.textContent.match(/(\d+)\s*متوفرة/);
+          if (sm) { stockVal = parseInt(sm[1], 10); }
+        }
+      }
+      // FB F-13 (residual): the detail div carries no data-min-qty
+      // either, so the fallback minQty would be 1 even when the
+      // template rendered min="5" on #detail-qty. Read the input's
+      // min (server-rendered, authoritative) for detail cards.
+      var minVal = d.minQty ? Math.max(1, parseInt(d.minQty, 10) || 1) : 1;
+      if (minVal === 1 && card.classList && card.classList.contains("store-detail")) {
+        var dqInput = byId("detail-qty");
+        if (dqInput && dqInput.min) { minVal = Math.max(1, parseInt(dqInput.min, 10) || 1); }
+      }
       map[id] = {
         id: id, name: card.getAttribute("data-product-name") || "",
         category: card.getAttribute("data-product-category") || "",
@@ -85,9 +137,9 @@
         price: parseInt(card.getAttribute("data-price-cents") || "0", 10),
         original: parseInt(card.getAttribute("data-original-cents") || "0", 10),
         isOffer: card.getAttribute("data-is-offer") === "true",
-        imageUrl: d.imageUrl || "", stock: d.stockQty ? parseInt(d.stockQty, 10) : null,
+        imageUrl: d.imageUrl || "", stock: stockVal,
         description: d.description || "", barcode: d.barcode || "",
-        minQty: d.minQty ? Math.max(1, parseInt(d.minQty, 10) || 1) : 1
+        minQty: minVal
       };
     });
     return map;
@@ -179,6 +231,35 @@
       if (pp && pp.minQty > 1) {
         var q = byId("detail-qty");
         if (q) { q.min = pp.minQty; if (parseInt(q.value, 10) < pp.minQty) { q.value = pp.minQty; } }
+      }
+      // FB F-13: the template hardcodes max="1000" on #detail-qty and
+      // the "+" handler clamps to that max, so the stepper ignored the
+      // stock cap. The stock is now in the catalog (STORE_CATALOG on
+      // home, parsed stock line on the detail page) — clamp max to it.
+      // If minQty > stock the product can never be added: clamp the
+      // value to stock, disable Add, and say so next to the stepper.
+      if (pp && pp.stock !== null && pp.stock !== undefined) {
+        var dq = byId("detail-qty");
+        if (dq) {
+          dq.max = pp.stock;
+          var curVal = parseInt(dq.value, 10);
+          if (pp.minQty > pp.stock) {
+            dq.value = pp.stock;
+            dq.min = pp.stock;
+            var dAdd = document.querySelector('[data-add-to-cart="' + pid + '"]');
+            if (dAdd) { dAdd.disabled = true; }
+            if (!byId("detail-stock-limit")) {
+              var dActions = document.querySelector(".store-detail .store-actions");
+              if (dActions) {
+                var dNote = document.createElement("p");
+                dNote.id = "detail-stock-limit";
+                dNote.className = "store-alert err";
+                dNote.textContent = "الحد الأدنى للطلب (" + pp.minQty + ") أكبر من الكمية المتاحة (" + pp.stock + ") — لا يمكن إضافة هذا المنتج حالياً";
+                dActions.parentNode.insertBefore(dNote, dActions.nextSibling);
+              }
+            }
+          } else if (!isNaN(curVal) && curVal > pp.stock) { dq.value = pp.stock; }
+        }
       }
     }
   }
@@ -360,6 +441,10 @@
     }
     var minQty = p.minQty || 1;
     var maxAttr = (p.stock !== null && p.stock !== undefined) ? ' max="' + p.stock + '"' : ' max="1000"';
+    // FB F-10: the out-of-stock state shows «نفذت الكمية» but the Add
+    // button was still enabled — disable it, as the grid/detail
+    // templates do for stock 0.
+    var qvAddDisabled = (p.stock !== null && p.stock !== undefined && p.stock <= 0) ? " disabled" : "";
     body.innerHTML =
       '<div class="store-detail-img">' + imgHtml + '</div>' +
       '<h3>' + escapeHtml(p.name) + '</h3>' +
@@ -373,7 +458,7 @@
       '<button type="button" id="qv-dec" aria-label="تقليل الكمية">−</button>' +
       '<input id="qv-qty" class="qty-input" type="number" min="' + minQty + '"' + maxAttr + ' step="1" value="' + minQty + '" aria-label="الكمية">' +
       '<button type="button" id="qv-inc" aria-label="زيادة الكمية">+</button></span>' +
-      '<button type="button" class="store-btn store-btn-primary" data-add-to-cart="' + p.id + '" data-add-to-cart-qty="qv-qty">أضف للسلة</button></div>';
+      '<button type="button" class="store-btn store-btn-primary" data-add-to-cart="' + p.id + '" data-add-to-cart-qty="qv-qty"' + qvAddDisabled + '>أضف للسلة</button></div>';
     modal.hidden = false;
     document.body.style.overflow = "hidden";
     var qvQty = byId("qv-qty");
@@ -393,13 +478,32 @@
   if (qvModal) { qvModal.addEventListener("click", function (ev) { if (ev.target === qvModal) { closeQuickView(); } }); }
   document.addEventListener("click", function (ev) {
     var t = ev.target && ev.target.closest ? ev.target.closest("[data-quick-view]") : null;
-    if (!t) { return; }
-    if (ev.target && ev.target.closest && ev.target.closest("a,button")) { return; }
-    var id = parseInt(t.getAttribute("data-quick-view"), 10);
-    if (id > 0) { openQuickView(id); }
+    var id = 0;
+    if (t) {
+      id = parseInt(t.getAttribute("data-quick-view"), 10);
+    } else if (ev.target && ev.target.closest) {
+      // FB F-19: the card body opens quick-view too (D3: "card click
+      // opens it"), not just the image. The a/button/input guard below
+      // still protects the name link, the Details link and Add.
+      var card = ev.target.closest(".store-card");
+      if (card) { id = parseInt(card.getAttribute("data-product-id"), 10); }
+    }
+    if (!id || id <= 0) { return; }
+    if (ev.target && ev.target.closest && ev.target.closest("a,button,input,select,textarea")) { return; }
+    openQuickView(id);
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") { closeQuickView(); closeDrawer(); }
+    // FB F-18: the quick-view image is focusable (tabindex=0,
+    // role=button) — Enter/Space must activate it like a click.
+    if (ev.key === "Enter" || ev.key === " ") {
+      var qv = ev.target && ev.target.closest ? ev.target.closest("[data-quick-view]") : null;
+      if (qv) {
+        ev.preventDefault();
+        var qid = parseInt(qv.getAttribute("data-quick-view"), 10);
+        if (qid > 0) { openQuickView(qid); }
+      }
+    }
   });
   document.addEventListener("click", function (ev) {
     var t = ev.target && ev.target.closest ? ev.target.closest("[data-cart-inc],[data-cart-dec],[data-cart-remove]") : null;
@@ -419,7 +523,14 @@
           if (it.qty + 1 > mx) { toast("لقد وصلت للحد الأقصى للكمية المتاحة بالمخزن", true); return; }
           it.qty = Math.min(it.qty + 1, 100000);
         }
-        if (t.hasAttribute("data-cart-dec")) { it.qty = it.qty - 1; }
+        if (t.hasAttribute("data-cart-dec")) {
+          // FB F-17: floor the decrement at the product's minQty —
+          // the line must never walk below the displayed minimum
+          // (removal stays on the dedicated delete button).
+          var mn = (p && p.minQty) ? p.minQty : 1;
+          if (it.qty <= mn) { toast("الحد الأدنى للطلب: " + mn, true); return; }
+          it.qty = it.qty - 1;
+        }
       });
       cart = cart.filter(function (it) { return it.qty > 0; });
     }
@@ -613,10 +724,15 @@
     var method = selectedPaymentMethod();
     box.hidden = method === "Cash";
   }
+  // FB F-24: mirror the server exactly (NormalizeEgyptianPhone,
+  // internal/store/phone.go — read-only): strip spaces and dashes
+  // ONLY (never parens), strip one leading "+", then +20/0020/bare-20
+  // (12 digits) prefixes. Anything else is refused by the regex.
   function normalizePhone(raw) {
-    var v = String(raw || "").replace(/[\s\-()]/g, "");
-    if (v.indexOf("+20") === 0) { v = "0" + v.slice(3); }
+    var v = String(raw || "").replace(/[\s\-]/g, "");
+    if (v.charAt(0) === "+") { v = v.slice(1); }
     if (v.indexOf("0020") === 0) { v = "0" + v.slice(4); }
+    else if (v.indexOf("20") === 0 && v.length === 12) { v = "0" + v.slice(2); }
     return v;
   }
   function validEgyptianPhone(raw) {
@@ -705,7 +821,11 @@
       var q = (searchInput ? searchInput.value : params.search).trim().toLowerCase();
       var catalog = catalogMap();
       var cards = Array.prototype.slice.call(grid.querySelectorAll(".store-card"));
+      // FB F-10(e): the count line reads «N منتج متاح» — it counts
+      // IN-STOCK cards only, while OOS cards are still DISPLAYED.
+      // `displayed` drives the empty panel; `visible` drives the line.
       var visible = 0;
+      var displayed = 0;
       cards.forEach(function (card) {
         var id = parseInt(card.getAttribute("data-product-id"), 10);
         var p = catalog[id];
@@ -717,7 +837,10 @@
         if (priceCents / 100 > maxPrice) { ok = false; }
         if (inStock && p && p.stock !== null && p.stock !== undefined && p.stock <= 0) { ok = false; }
         card.style.display = ok ? "" : "none";
-        if (ok) { visible += 1; }
+        if (ok) {
+          displayed += 1;
+          if (!p || p.stock === null || p.stock === undefined || p.stock > 0) { visible += 1; }
+        }
       });
       if (sort === "price_asc" || sort === "price_desc" || sort === "name_asc") {
         var ordered = cards.slice().sort(function (a, b) {
@@ -733,7 +856,7 @@
       var count = byId("product-count");
       if (count) { count.textContent = "عرض المنتجات: " + visible + " منتج متاح"; }
       var empty = byId("store-empty-panel");
-      if (empty) { empty.hidden = visible !== 0; }
+      if (empty) { empty.hidden = displayed !== 0; }
       var skel = byId("store-skeletons");
       if (skel) { skel.hidden = true; }
       grid.hidden = false;
@@ -768,6 +891,22 @@
       if (label) { label.textContent = sliderEl.value; }
       syncParamsToUrl();
       applyFilters(false);
+    });
+    // FB F-15: the server is the source of truth — products above the
+    // slider cap are never in the DOM, so live filtering alone can
+    // never widen the catalog. On release ('change'), if the value
+    // differs from the maxPrice this page loaded with, navigate to
+    // the same URL with maxPrice=<value> (other params preserved by
+    // syncParamsToUrl) so the server re-renders the wider catalog.
+    // Dragging keeps the live DOM filtering from the 'input' handler.
+    var initialMaxPrice = readParams().maxPrice;
+    sliderEl.addEventListener("change", function () {
+      var v = parseFloat(sliderEl.value);
+      if (v === initialMaxPrice) { return; }
+      var p = new URLSearchParams(window.location.search);
+      p.set("maxPrice", sliderEl.value);
+      var qs = p.toString();
+      window.location.href = window.location.pathname + (qs ? "?" + qs : "") + window.location.hash;
     });
   }
   var stockEl = byId("in-stock-only");
@@ -914,7 +1053,9 @@
       var box = document.createElement("div");
       lookupByToken(orderId, token, box, function (order) {
         if (order) {
-          if (result) { result.textContent = "طلب " + (order.orderNumber || order.id) + " — حالة الطلب: " + statusLabelOf(order); }
+          // FB F-14: the track API returns order_id only — same key
+          // renderTrackResult uses.
+          if (result) { result.textContent = "طلب " + (order.order_id || order.orderNumber || order.order_number || order.id) + " — حالة الطلب: " + statusLabelOf(order); }
         } else if (result) { result.textContent = "رمز التتبع غير صحيح — تأكد من الرمز وحاول مرة أخرى."; }
       });
     });
@@ -960,6 +1101,15 @@
       var done = function () { toast("تم نسخ رمز التتبع"); };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(token).then(done, function () { toast("تعذّر النسخ — انسخ الرمز يدوياً", true); });
+      } else {
+        // FB F-25: same textarea+execCommand fallback as the generic
+        // [data-copy-text] handler — never a silent no-op.
+        var ta = document.createElement("textarea");
+        ta.value = token;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); done(); } catch (e) { toast("تعذّر النسخ — انسخ الرمز يدوياً", true); }
+        document.body.removeChild(ta);
       }
     });
   }
@@ -1063,11 +1213,17 @@
     }
     toast("يرجى إرفاق صورة إيصال التحويل لإتمام الطلب", true);
   }
-  updatePaymentUI();
-  enhanceCards();
-  updateBadge();
-  renderCart();
-  renderDrawer();
-  renderCheckoutSummary();
-  applyFilters(false);
+  // FB F-22: a failure during initialisation must surface the error
+  // panel (with its working retry) instead of leaving a half-dead page.
+  try {
+    updatePaymentUI();
+    enhanceCards();
+    updateBadge();
+    renderCart();
+    renderDrawer();
+    renderCheckoutSummary();
+    applyFilters(false);
+  } catch (e) {
+    showStoreError();
+  }
 })();

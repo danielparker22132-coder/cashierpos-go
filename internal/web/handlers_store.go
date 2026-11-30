@@ -241,7 +241,7 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		if category != "" && p.Category != category {
 			continue
 		}
-		if search != "" && !strings.Contains(strings.ToLower(p.Name), strings.ToLower(search)) {
+		if search != "" && !strings.Contains(strings.ToLower(p.Name), strings.ToLower(search)) && !strings.Contains(strings.ToLower(p.Category), strings.ToLower(search)) {
 			continue
 		}
 		if p.DisplayPrice > maxPrice {
@@ -270,6 +270,19 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	if category == "" && search == "" {
 		hero = heroImageURL(products)
 	}
+	// FB F-10(e): the count line reads «N منتج متاح» — it counts
+	// IN-STOCK products only, while the grid still displays OOS ones.
+	// (A template-side fix is impossible: no arithmetic helper in the
+	// FuncMap, so the count is computed here.) StockQty is milliunits;
+	// "in stock" means at least one whole unit — the same whole-unit
+	// notion the JS count and the displayed stock line use — so a
+	// sub-unit remainder does not count as available.
+	inStockCount := 0
+	for _, p := range shown {
+		if p.StockQty >= money.OneUnit {
+			inStockCount++
+		}
+	}
 	_ = s.render(w, r, "store_home.html", Page{Title: "المتجر", Data: storeHomeData{
 		storePageData:  s.storeChrome("home"),
 		Products:       shown,
@@ -279,7 +292,7 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		Sort:           sortParam,
 		MaxPrice:       maxPrice,
 		InStock:        inStock,
-		TotalCount:     len(shown),
+		TotalCount:     inStockCount,
 		HeroImageURL:   hero,
 		CatalogJSON:    storeCatalogJSON(shown),
 	}})

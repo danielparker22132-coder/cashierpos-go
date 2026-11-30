@@ -87,22 +87,28 @@ header a:hover{text-decoration:underline}
 .evidence-badge{color:var(--err-text);font-weight:600}
 .offer-duration-error{color:var(--err-text);font-weight:600}
 
-/* ---- Nav: quiet neutral links, one line at 1280px (nowrap + scroll
-   fallback so no item is ever orphaned on a second line); the accent
-   marks only the active link.
+/* ---- Nav: quiet neutral links, one line at wide widths (nowrap +
+   scroll fallback so no item is ever orphaned on a second line); the
+   accent marks only the active link.
    R-F4: at 1024px the one-line nav (scrollW 1168 vs clientW 1009)
    hid المستخدمون / الإعدادات off-screen with no scroll affordance.
    Below 1200px the nav wraps to a second line instead, so every link
-   stays reachable with no horizontal scrolling; at 1280px and above
-   this rule does not apply and the one-line render is unchanged. ---- */
+   stays reachable with no horizontal scrolling.
+   F-03: the 1200px boundary left a hole at 1200–~1400px — at 1280px
+   the nav still measured scrollW 1382 vs clientW 1265, المستخدمون
+   clipped mid-word and الإعدادات fully off-screen. The wrap now
+   runs through 1440px: the one-line nav needs 1406px of client
+   width (measured scrollW 1406 at viewport 1401, still 20px over),
+   so it only fits from viewport ≈1421; 1440 leaves margin, and the
+   1600px one-line render is unchanged. ---- */
 nav.mainnav{
   background:var(--surface);border-bottom:1px solid var(--border);
   padding:8px 12px;display:flex;gap:4px 8px;flex-wrap:nowrap;overflow-x:auto;
 }
-@media (max-width:1199px){
+@media (max-width:1440px){
   nav.mainnav{flex-wrap:wrap;overflow-x:visible}
 }
-/* The 1199px breakpoint is deliberate: breakpoint boundaries are
+/* The 1440px breakpoint is deliberate: breakpoint boundaries are
    conventional values, not grid steps — it stays while the widths
    around it move onto the 4px grid. */
 nav.mainnav a{color:var(--text);text-decoration:none;font-weight:500;font-size:14px;padding:6px 12px;border-radius:8px;white-space:nowrap}
@@ -143,6 +149,13 @@ footer{text-align:center;color:var(--muted);padding:16px;font-size:12px;border-t
 .alert.warn{background:var(--warn-bg);color:var(--warn-text);border-color:var(--warn-border)}
 .alert a{font-weight:600}
 main .alert{margin:12px 0}
+/* F-04: the shared live-orders banner (#orders-banner, layout.html)
+   is a nowrap flex row; at 360px its long text + "تحديث الآن" button
+   exceed the row and the button is pushed 28px off the left edge,
+   leaving documentElement.scrollWidth 373 even after the tables are
+   wrapped in .table-wrap. Wrapping lets the button drop to a second
+   line instead of overflowing the page. */
+#orders-banner{flex-wrap:wrap}
 
 /* ---- Forms & buttons ----
    White buttons (jony's PyQt decision): white face, dark text, visible
@@ -150,6 +163,14 @@ main .alert{margin:12px 0}
    outline so it reads as primary; secondary actions stay quiet white. */
 .form{display:flex;flex-direction:column;gap:12px;max-width:480px}
 .form label{display:flex;flex-direction:column;gap:4px;font-weight:600}
+/* F-06: a checkbox inside a form label renders as a row — box inline
+   with its text — following the .pos-checks pattern used on /sales.
+   Without this, the column layout stacks the box above orphaned text
+   and the width:100% input rule stretches the box itself to the full
+   form width (640px at 1280px). Checkboxes are excluded from jony's
+   centred-field-text rule below, so this changes layout only. */
+.form label:has(input[type="checkbox"]){flex-direction:row;align-items:center;gap:8px}
+input[type="checkbox"]{width:auto}
 input,select,textarea{
   padding:12px;border:1px solid var(--border-strong);border-radius:8px;font-size:16px;
   background:var(--surface);color:var(--text);font-family:inherit;width:100%;

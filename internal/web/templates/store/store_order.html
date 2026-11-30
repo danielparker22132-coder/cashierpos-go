@@ -3,7 +3,7 @@
 <div class="store-panel" data-order-id="{{.Data.Order.ID}}" data-payment-method="{{.Data.Order.PaymentMethod}}">
   <p>رقم الطلب: <span class="num" id="order-number">{{.Data.Order.ID}}</span> <button type="button" class="store-btn store-btn-small" data-copy-text="{{.Data.Order.ID}}" data-copy-label="رقم الطلب">نسخ رقم الطلب</button></p>
   <div id="guest-token-panel"{{if not .Data.GuestToken}} hidden{{end}}>
-    <p>احتفظ برمز التتبع ده — بيه تقدر تعرف حالة طلبك من غير حساب:</p>
+    <p>احتفظ برمز التتبع هذا — به يمكنك معرفة حالة طلبك دون حساب:</p>
     <p>رمز التتبع: <code class="store-token num" id="guest-token" dir="ltr">{{.Data.GuestToken}}</code> <button type="button" class="store-btn store-btn-small" id="copy-token-btn">نسخ الرمز</button></p>
   </div>
   {{if .Data.GuestToken}}<script>window.STORE_ORDER_TOKEN = "{{.Data.GuestToken}}";</script>{{end}}

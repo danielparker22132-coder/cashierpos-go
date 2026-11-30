@@ -68,7 +68,9 @@ func TestStorefront_ListStoreProducts_Filters(t *testing.T) {
 	todayExp := storefrontProduct(t, s, "ينتهي اليوم", "مواد غذائية", 1000, 2000, 10000, Today(), false, true)
 	futureExp := storefrontProduct(t, s, "ينتهي غداً", "مواد غذائية", 1000, 2000, 10000, tomorrow, false, true)
 	storefrontProduct(t, s, "منتهي", "مواد غذائية", 1000, 2000, 10000, yesterday, false, true)
-	storefrontProduct(t, s, "نفد", "مواد غذائية", 1000, 2000, 0, "", false, true)
+	// F11 (fix lane FA): a stock-0 product IS listed — it renders
+	// «نفذت الكمية» + a disabled Add button; checkout still refuses it.
+	oos := storefrontProduct(t, s, "نفد", "مواد غذائية", 1000, 2000, 0, "", false, true)
 	storefrontProduct(t, s, "معطّل", "مواد غذائية", 1000, 2000, 10000, "", false, false)
 	storefrontProduct(t, s, "موزون", "مواد غذائية", 1000, 2000, 10000, "", true, true)
 
@@ -76,7 +78,7 @@ func TestStorefront_ListStoreProducts_Filters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListStoreProducts: %v", err)
 	}
-	want := map[int64]bool{visible: true, todayExp: true, futureExp: true}
+	want := map[int64]bool{visible: true, todayExp: true, futureExp: true, oos: true}
 	if len(got) != len(want) {
 		t.Fatalf("listed %d products, want %d: %+v", len(got), len(want), got)
 	}

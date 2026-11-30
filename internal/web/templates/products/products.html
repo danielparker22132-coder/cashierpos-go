@@ -17,6 +17,7 @@
 <ul>{{range $p := index .Data "expiring"}}<li><a href="/products/{{$p.ID}}">{{$p.Name}}</a> — ينتهي في {{$p.ExpiryDate}}</li>{{end}}</ul>
 {{end}}
 
+<div class="table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>الباركود</th><th>الفئة</th>{{if index .Data "canViewProfit"}}<th>سعر الشراء</th>{{end}}<th>القطاعي</th><th>الجملة</th><th>جملة الجملة</th><th>الكمية</th><th>الحد الأدنى</th><th>الصلاحية</th><th></th></tr></thead>
   <tbody>
@@ -39,4 +40,5 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{template "chrome-bottom" .}}

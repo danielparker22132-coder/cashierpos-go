@@ -247,13 +247,16 @@ func TestStorefront_NoLeaks(t *testing.T) {
 }
 
 // (c) Hidden products never appear in the catalog and their detail
-// pages 404 (same as unknown ids).
+// pages 404 (same as unknown ids). F11 (frontend re-review): a stock-0
+// product IS listed now — it renders «نفذت الكمية» + a disabled Add
+// button — so rice is asserted visible + 200 here, while the truly
+// hidden products (expired / weighted / inactive) still 404.
 func TestStorefront_HiddenProducts(t *testing.T) {
 	e := newEnv(t, false)
 	ids := storefrontSeed(t, e)
 	anon := newClient(t, true)
 	_, home := e.get(anon, "/")
-	for _, hidden := range []string{"أرز", "لبن", "جبنة", "قهوة"} {
+	for _, hidden := range []string{"لبن", "جبنة", "قهوة"} {
 		if strings.Contains(home, hidden) {
 			t.Fatalf("home shows hidden product %q", hidden)
 		}
@@ -261,13 +264,23 @@ func TestStorefront_HiddenProducts(t *testing.T) {
 	if !strings.Contains(home, "شاي") || !strings.Contains(home, "سكر") {
 		t.Fatalf("home must show شاي and سكر")
 	}
-	for _, key := range []string{"rice", "milk", "cheese", "coffee"} {
+	if !strings.Contains(home, "أرز") {
+		t.Fatalf("home must show stock-0 أرز (F11: نفذت الكمية)")
+	}
+	for _, key := range []string{"milk", "cheese", "coffee"} {
 		code, body := e.get(anon, "/store/product/"+strconv.FormatInt(ids[key], 10))
 		if code != http.StatusNotFound {
 			t.Fatalf("GET /store/product/%s: want 404, got %d body=%q", key, code, truncate(body, 200))
 		}
 	}
-	code, _ := e.get(anon, "/store/product/999999")
+	code, body := e.get(anon, "/store/product/"+strconv.FormatInt(ids["rice"], 10))
+	if code != http.StatusOK {
+		t.Fatalf("GET /store/product/rice: want 200 (F11: stock-0 listed), got %d body=%q", code, truncate(body, 200))
+	}
+	if !strings.Contains(body, "نفذت الكمية") {
+		t.Fatalf("stock-0 rice detail must show نفذت الكمية, body=%q", truncate(body, 200))
+	}
+	code, _ = e.get(anon, "/store/product/999999")
 	if code != http.StatusNotFound {
 		t.Fatalf("GET /store/product/999999: want 404, got %d", code)
 	}

@@ -49,7 +49,7 @@
        names the drawer state instead. */}}
     {{if not (and .Data (eq .Data.ShiftState "open"))}}<p class="hint">{{if .Data}}{{if and (eq .Data.ShiftState "closed_today") (can .User "open_shift")}}يوم العمل مغلق — راجع تفاصيله من شاشة الشيفت{{else if can .User "open_shift"}}لم تفتح شيفتًا بعد{{else}}لا يوجد درج مفتوح{{end}}{{else}}اختر شاشة من البطاقات أدناه{{end}}</p>{{end}}
   </div>
-  <div class="clock" id="clock" title="الساعة الحية">--:--:-- | --/--/----</div>
+  <div class="clock" id="clock" title="الساعة الحية">--:-- | ----/--/--</div>
 </div>
 
 {{/* حالة الشيفت (L-11 / L-12) — تحذير فقط، لا فتح تلقائي أبداً (G1).
@@ -249,8 +249,11 @@
     var el = document.getElementById("clock");
     if (!el) return;
     var d = new Date();
-    el.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) +
-      " | " + pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear();
+    // C-01 (jony's 2026-11-28 decision): ALL clocks use 12-hour
+    // hh:mm | yyyy-MM-dd, no seconds — never HH:mm:ss | dd/MM/yyyy.
+    var h12 = d.getHours() % 12 || 12;
+    el.textContent = pad(h12) + ":" + pad(d.getMinutes()) +
+      " | " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
   tick();
   setInterval(tick, 1000);
