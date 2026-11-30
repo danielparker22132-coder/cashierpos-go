@@ -9,12 +9,12 @@
 </div></form>
 <p><a class="btn" href="/shifts/monitor/export?from={{.Data.From}}&to={{.Data.To}}">تصدير CSV</a></p>
 <h2>الشيفتات المفتوحة</h2>
-{{if .Data.OpenShifts}}<table><tr><th>الكاشير</th><th>التاريخ</th><th>وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr>
-{{range .Data.OpenShifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td>{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</table>
+{{if .Data.OpenShifts}}<div class="table-wrap"><table><tr><th>الكاشير</th><th>التاريخ</th><th>وقت الفتح</th><th>رصيد الفتح</th><th>الدرج المتوقع</th></tr>
+{{range .Data.OpenShifts}}<tr><td>{{.UserName}}</td><td>{{.ShiftDate}}</td><td>{{.OpenTime}}</td><td class="num">{{egp .OpeningBalance}}</td><td class="num">{{egp .ExpectedDrawer}}</td></tr>{{end}}</table></div>
 {{else}}<p>لا توجد شيفتات مفتوحة</p>{{end}}
 <h2>أداء الكاشير ({{.Data.From}} — {{.Data.To}})</h2>
-{{if .Data.Performance}}<table><tr><th>الكاشير</th><th>عدد الفواتير</th><th>إجمالي المبيعات</th><th>ملغاة</th><th>مرتجعات</th><th>قيمة المرتجعات</th></tr>
-{{range .Data.Performance}}<tr><td>{{.UserName}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .TotalSales}}</td><td>{{.CanceledCount}}</td><td>{{.ReturnCount}}</td><td class="num">{{egp .ReturnTotal}}</td></tr>{{end}}</table>
+{{if .Data.Performance}}<div class="table-wrap"><table><tr><th>الكاشير</th><th>عدد الفواتير</th><th>إجمالي المبيعات</th><th>ملغاة</th><th>مرتجعات</th><th>قيمة المرتجعات</th></tr>
+{{range .Data.Performance}}<tr><td>{{.UserName}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .TotalSales}}</td><td>{{.CanceledCount}}</td><td>{{.ReturnCount}}</td><td class="num">{{egp .ReturnTotal}}</td></tr>{{end}}</table></div>
 {{else}}<p>لا توجد مبيعات في الفترة</p>{{end}}
 
 {{template "chrome-bottom" .}}

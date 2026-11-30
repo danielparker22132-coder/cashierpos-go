@@ -7,7 +7,7 @@
     <a class="store-btn store-btn-primary" href="#store-grid" style="padding-top:12px;padding-bottom:12px">تسوق الآن</a>
   </div>
   <div class="store-hero-media">
-    <div class="store-hero-img" id="hero-image">{{if .Data.HeroImageURL}}<img src="{{.Data.HeroImageURL}}" alt="صورة المتجر">{{else}}جاري تحميل صورة المنتج{{end}}</div>
+    <div class="store-hero-img" id="hero-image">{{if .Data.HeroImageURL}}<img src="{{.Data.HeroImageURL}}" alt="صورة المتجر">{{else}}<span class="store-hero-name">{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</span>{{end}}</div>
   </div>
 </section>
 <section class="store-info-grid" aria-label="مميزات المتجر">
@@ -57,11 +57,13 @@
       {{if .IsOffer}}<span class="store-old-price num">{{egp .OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .DisplayPrice}}</span>
     </div>
     {{if .IsOffer}}<div><span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span></div>{{end}}
-    <div class="store-stock {{if eq .StockQty 0}}out{{else if le .StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .StockQty 0}}نفذت الكمية{{else if le .StockQty 3000}}كمية محدودة ({{qty .StockQty}} متوفرة){{else}}متوفر الآن ({{qty .StockQty}} متوفرة){{end}}</span></div>
+    {{$unavail := and (gt .StockQty 0) (gt .MinQuantity 0) (lt .StockQty .MinQuantity)}}
+    <div class="store-stock {{if eq .StockQty 0}}out{{else if $unavail}}out{{else if le .StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .StockQty 0}}نفذت الكمية{{else if $unavail}}غير متاح للطلب حالياً{{else if le .StockQty 3000}}كمية محدودة ({{qty .StockQty}} متوفرة){{else}}متوفر الآن ({{qty .StockQty}} متوفرة){{end}}</span></div>
+    {{if $unavail}}<div class="store-cat">الكمية المتوفرة أقل من الحد الأدنى للطلب</div>{{end}}
     {{if gt .MinQtyUnits 1}}<div class="store-cat">الحد الأدنى للطلب: <span class="num">{{.MinQtyUnits}}</span></div>{{end}}
     <div class="store-unit">{{.Unit}}</div>
     <div class="store-actions">
-      <button type="button" class="store-btn store-btn-primary store-btn-small" data-add-to-cart="{{.ID}}"{{if eq .StockQty 0}} disabled{{end}}>أضف للسلة</button>
+      <button type="button" class="store-btn store-btn-primary store-btn-small" data-add-to-cart="{{.ID}}"{{if or (eq .StockQty 0) $unavail}} disabled{{end}}>أضف للسلة</button>
       <a class="store-btn store-btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
     </div>
   </article>{{end}}

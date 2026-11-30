@@ -63,6 +63,7 @@
    the dropdown above), so gating all rows is the conservative closure.
    Total = Paid + Remaining exactly, so hiding Total alone would leave
    (Paid+Remaining)/Qty. */}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th>{{if index .Data "canViewProfit"}}<th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th>{{end}}<th>الاستحقاق</th><th></th></tr></thead>
   <tbody>
@@ -81,4 +82,5 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{template "chrome-bottom" .}}

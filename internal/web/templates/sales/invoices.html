@@ -2,6 +2,7 @@
 <h1>الفواتير — فواتير اليوم</h1>
 <p class="hint">عرض فقط — أمين المخزن يطّلع على الفواتير دون تعديلها</p>
 <h2>فواتير اليوم ({{index .Data "today"}})</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم الفاتورة</th><th>العميل</th><th>النوع</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>طريقة الدفع</th><th>البائع</th><th>الحالة</th><th></th></tr></thead>
   <tbody>
@@ -23,5 +24,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p><a href="/hub">عودة للرئيسية</a></p>
 {{template "chrome-bottom" .}}

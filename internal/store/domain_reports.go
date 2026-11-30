@@ -52,7 +52,7 @@ type PaymentRow struct {
 type ProfitReport struct {
 	From        string
 	To          string
-	TotalSales  money.Cents
+	TotalSales  money.Cents // Σ NetAmount (E2E E-M2) — same definition as SalesReportFor/DailyClose, NOT Σ TotalPrice
 	TotalCost   money.Cents
 	TotalProfit money.Cents
 	BySaleType  []SaleTypeRow
@@ -64,7 +64,7 @@ type ProfitReport struct {
 type SaleTypeRow struct {
 	SaleType     string
 	InvoiceCount int64
-	TotalSales   money.Cents
+	TotalSales   money.Cents // net (Σ NetAmount share, E2E E-M2)
 	TotalProfit  money.Cents
 }
 
@@ -73,7 +73,7 @@ type ProductProfitRow struct {
 	ProductID   int64
 	ProductName string
 	QtySold     money.Qty
-	TotalSales  money.Cents
+	TotalSales  money.Cents // net (E2E E-M2)
 	TotalProfit money.Cents
 }
 
@@ -179,6 +179,7 @@ type profitLine struct {
 	Qty         money.Qty
 	Total       money.Cents // TotalPrice (after item discount, before promo)
 	Promo       money.Cents
+	Net         money.Cents // net sales of this line: Total − Promo − pro-rata share of the manual invoice discount; sums to the invoice NetAmount (E2E E-M2)
 	Buy         money.Cents
 	FreeCost    money.Cents // invoice FreeCost (once per invoice)
 	Profit      money.Cents // allocated profit of this line
@@ -216,6 +217,7 @@ func loadProfitLines(q profitQuerier, from, to, saleType string) ([]profitLine, 
 	var invIDs []int64
 	invFree := map[int64]money.Cents{}
 	invDeduct := map[int64]money.Cents{}
+	invManual := map[int64]money.Cents{} // manual invoice discount only (E2E E-M2: netted from sales, not a cost)
 	for rows.Next() {
 		var r raw
 		var qty, total, promo, buy, disc, free, itemDisc int64
@@ -238,6 +240,11 @@ func loadProfitLines(q profitQuerier, from, to, saleType string) ([]profitLine, 
 		if r.base < 0 {
 			r.base = 0
 		}
+		// E2E E-M2: the line's net sales start at its base; the
+		// manual invoice discount share is subtracted in the
+		// allocation loop below. An invoice with no deduction keeps
+		// Net == base, which already equals its NetAmount share.
+		r.pl.Net = r.base
 		if _, ok := invOrder[r.pl.InvoiceID]; !ok {
 			invOrder[r.pl.InvoiceID] = len(invIDs)
 			invIDs = append(invIDs, r.pl.InvoiceID)
@@ -247,6 +254,7 @@ func loadProfitLines(q profitQuerier, from, to, saleType string) ([]profitLine, 
 				manual = 0
 			}
 			invDeduct[r.pl.InvoiceID] = money.Cents(free) + manual
+			invManual[r.pl.InvoiceID] = manual
 		}
 		raws = append(raws, r)
 	}
@@ -256,8 +264,12 @@ func loadProfitLines(q profitQuerier, from, to, saleType string) ([]profitLine, 
 	// Allocate each invoice's deduction pro-rata across its lines by
 	// base (Total − Promo); the remainder lands on the last line with
 	// a positive base (or the last line when no base is positive).
+	// The manual invoice discount is allocated by the same rule and
+	// subtracted from each line's Net (E2E E-M2), so the line Nets
+	// sum exactly to the invoice NetAmount.
 	for _, invID := range invIDs {
 		deduct := invDeduct[invID]
+		manual := invManual[invID]
 		if deduct <= 0 {
 			continue
 		}
@@ -271,19 +283,29 @@ func loadProfitLines(q profitQuerier, from, to, saleType string) ([]profitLine, 
 			baseTotal += r.base
 		}
 		remain := deduct
+		remainManual := manual
 		for pos, i := range idxs {
 			share := money.Cents(0)
+			mshare := money.Cents(0)
 			if pos == len(idxs)-1 {
 				share = remain
+				mshare = remainManual
 			} else if baseTotal > 0 {
 				share64, serr := money.MulDiv(int64(deduct), int64(raws[i].base), int64(baseTotal))
 				if serr != nil {
 					return nil, serr
 				}
 				share = money.Cents(share64)
+				mshare64, serr := money.MulDiv(int64(manual), int64(raws[i].base), int64(baseTotal))
+				if serr != nil {
+					return nil, serr
+				}
+				mshare = money.Cents(mshare64)
 			}
 			raws[i].lineProfit -= share
+			raws[i].pl.Net -= mshare
 			remain -= share
+			remainManual -= mshare
 		}
 	}
 	out := make([]profitLine, 0, len(raws))
@@ -520,7 +542,11 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 	}
 	r.From, r.To = from, to
 	// Totals + groupings from the unified profit lines (FIX-1 M1):
-	// TotalSales = Σ TotalPrice; TotalCost = Σ rounded qty×BuyPrice +
+	// TotalSales = Σ net line sales (Total − Promo − pro-rata manual
+	// invoice discount), i.e. Σ NetAmount — the SAME definition as
+	// SalesReportFor and DailyClose (E2E E-M2: the old Σ TotalPrice
+	// was pre-promo/pre-discount gross, so the headline read
+	// gross − cost ≠ profit). TotalCost = Σ rounded qty×BuyPrice +
 	// Σ FreeCost (once per invoice); TotalProfit = Σ allocated profit.
 	plines, err := loadProfitLines(s.DB, from, to, saleType)
 	if err != nil {
@@ -534,7 +560,7 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 	var prodOrder []int64
 	for _, ln := range plines {
 		var err error
-		r.TotalSales, err = money.AddChecked(r.TotalSales, ln.Total)
+		r.TotalSales, err = money.AddChecked(r.TotalSales, ln.Net)
 		if err != nil {
 			return ProfitReport{}, err
 		}
@@ -564,7 +590,7 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 			typeOrder = append(typeOrder, ln.SaleType)
 			invPerType[ln.SaleType] = map[int64]bool{}
 		}
-		st.TotalSales += ln.Total
+		st.TotalSales += ln.Net
 		st.TotalProfit += ln.Profit
 		invPerType[ln.SaleType][ln.InvoiceID] = true
 		pr, ok := byProd[ln.ProductID]
@@ -574,7 +600,7 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 			prodOrder = append(prodOrder, ln.ProductID)
 		}
 		pr.QtySold += ln.Qty
-		pr.TotalSales += ln.Total
+		pr.TotalSales += ln.Net
 		pr.TotalProfit += ln.Profit
 	}
 	for _, stName := range typeOrder {

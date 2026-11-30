@@ -35,6 +35,7 @@
 {{end}}
 
 <h2>سجل حركة المخزون</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>التاريخ</th><th>النوع</th><th>الكمية</th>{{if index .Data "canViewProfit"}}<th>سعر الشراء</th>{{end}}<th>ملاحظات</th></tr></thead>
   <tbody>
@@ -45,4 +46,5 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{template "chrome-bottom" .}}

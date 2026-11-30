@@ -36,6 +36,7 @@
 </script>
 
 {{if .Data.Reviews}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>الوقت</th><th>الكاشير</th><th>المعتمد</th><th>الشيفت</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th><th>القرار</th></tr></thead>
   <tbody>
@@ -53,6 +54,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p>القرارات: {{len .Data.Reviews}}</p>
 {{else}}
 <p>لا توجد قرارات اعتماد في هذه الفترة</p>

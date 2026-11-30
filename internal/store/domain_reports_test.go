@@ -105,8 +105,16 @@ func TestReportsBasic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProfitReportFor: %v", err)
 	}
-	if int64(profit.TotalProfit) != 7000 || int64(profit.TotalSales) != 34000 {
-		t.Fatalf("profit = %+v, want sales 34000 profit 7000 (SW-H06: minus return profit 3000)", profit)
+	// E2E E-M2: profit TotalSales is NET (Σ NetAmount), the same
+	// definition as the sales report — the old pin (34000 = Σ
+	// TotalPrice, pre-discount gross) made the headline read
+	// 340 − cost ≠ profit. Profit 7000 is unchanged.
+	if int64(profit.TotalProfit) != 7000 || int64(profit.TotalSales) != 32000 {
+		t.Fatalf("profit = %+v, want sales 32000 profit 7000 (SW-H06: minus return profit 3000)", profit)
+	}
+	if int64(profit.TotalSales) != int64(sales.TotalSales) || int64(profit.TotalSales) != int64(sales.TotalNet) {
+		t.Fatalf("profit TotalSales = %d, sales TotalSales/TotalNet = %d/%d — must agree (E2E E-M2)",
+			profit.TotalSales, sales.TotalSales, sales.TotalNet)
 	}
 	if len(profit.BySaleType) != 2 {
 		t.Fatalf("profit by sale type = %+v, want 2", profit.BySaleType)
@@ -118,8 +126,10 @@ func TestReportsBasic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if int64(retail.TotalSales) != 22000 {
-		t.Fatalf("retail profit sales = %d, want 22000", retail.TotalSales)
+	// E2E E-M2: the retail slice is net too — inv1 NetAmount 20000,
+	// not its Σ TotalPrice 22000.
+	if int64(retail.TotalSales) != 20000 {
+		t.Fatalf("retail profit sales = %d, want 20000", retail.TotalSales)
 	}
 
 	debts, total, err := s.DebtsReportFor(ctx, admin)
@@ -186,6 +196,77 @@ func TestReportsBasic(t *testing.T) {
 	cashier := &auth.User{ID: 2, UserName: "cash1", Role: "cashier"}
 	if _, err := s.SalesReportFor(ctx, cashier, from, to); err == nil {
 		t.Fatal("cashier should not view sales reports")
+	}
+}
+
+// TestE2EFC_ProfitSalesNetAgreement (E2E E-M2): on the same data the
+// profit headline, the sales report and the daily close all read the
+// NET figure, and the profit breakdowns (by sale type, by product)
+// sum back to it. Seed: inv1 retail net 20000 (gross 22000, manual
+// discount 2000), inv2 wholesale net 12000, inv3 canceled.
+// Line nets (manual discount allocated pro-rata by base, MulDiv
+// truncates): inv1 sugar 16000−1454=14546, rice 6000−546=5454;
+// inv2 rice 12000. Product nets: sugar 14546, rice 17454.
+func TestE2EFC_ProfitSalesNetAgreement(t *testing.T) {
+	s, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	admin := testAdmin()
+	mustCreateUser(t, s, "cash1", "cashier")
+	seedReportData(t, s)
+	from, to := "2026-11-25", "2026-11-25"
+
+	sales, err := s.SalesReportFor(ctx, admin, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profit, err := s.ProfitReportFor(ctx, admin, from, to, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(profit.TotalSales) != int64(sales.TotalSales) || int64(profit.TotalSales) != 32000 {
+		t.Fatalf("profit TotalSales = %d, sales TotalSales = %d, want both 32000 (net)", profit.TotalSales, sales.TotalSales)
+	}
+	// Cost is untouched by the fix: inv1 2×5000+1×4000=14000,
+	// inv2 2×4000=8000 → 22000. (Sales − cost = profit holds only
+	// absent returns: the seeded return removes 3000 of profit but,
+	// exactly like SalesReportFor and DailyClose, does NOT net the
+	// return out of sales — 32000 − 22000 − 3000 = 7000.)
+	if int64(profit.TotalCost) != 22000 {
+		t.Fatalf("profit TotalCost = %d, want 22000", profit.TotalCost)
+	}
+	if int64(profit.TotalSales)-int64(profit.TotalCost)-3000 != int64(profit.TotalProfit) {
+		t.Fatalf("profit headline does not reconcile: sales %d − cost %d − return profit 3000 ≠ profit %d",
+			profit.TotalSales, profit.TotalCost, profit.TotalProfit)
+	}
+	dc, err := s.DailyClose(ctx, admin, from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(dc.TotalSales) != 32000 {
+		t.Fatalf("daily close TotalSales = %d, want 32000 (net)", dc.TotalSales)
+	}
+	byType := map[string]int64{}
+	for _, st := range profit.BySaleType {
+		byType[st.SaleType] = int64(st.TotalSales)
+	}
+	if byType["retail"] != 20000 || byType["wholesale"] != 12000 {
+		t.Fatalf("profit by sale type = %+v, want retail 20000 wholesale 12000", byType)
+	}
+	var prodSum int64
+	prodNet := map[string]int64{}
+	for _, pr := range profit.Top10 {
+		prodSum += int64(pr.TotalSales)
+		prodNet[pr.ProductName] = int64(pr.TotalSales)
+	}
+	if prodSum != 32000 {
+		t.Fatalf("profit product rows sum = %d, want 32000", prodSum)
+	}
+	if prodNet["سكر"] != 14546 || prodNet["أرز"] != 17454 {
+		t.Fatalf("profit product nets = %+v, want سكر 14546 أرز 17454", prodNet)
 	}
 }
 

@@ -6,6 +6,7 @@
 {{if not (can .User "edit_courier_debts")}}
 <p class="hint">دورك (كاشير) — يمكنك سداد دين المندوب عند استلام النقدية (يُسجَّل تحصيلاً باسمك)، أما إنشاء الدين وتعديله وحذفه فللمدير/المشرف</p>
 {{end}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>اسم المندوب</th><th>المبلغ</th><th>مرجع الطلب</th><th>رقم الفاتورة</th><th>التاريخ</th><th>الحالة</th><th>سدّدها</th><th></th></tr></thead>
   <tbody>
@@ -45,4 +46,5 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{template "chrome-bottom" .}}

@@ -3,6 +3,7 @@
 <p>الهاتف: <span class="num">{{.Data.Statement.Customer.Phone}}</span> · حد الائتمان: <span class="num">{{egp .Data.Statement.Customer.CreditLimit}}</span></p>
 <p><button onclick="window.print()">{{template "icon-printer"}} طباعة</button> <a href="/customers/{{.Data.Statement.Customer.ID}}">عودة للعميل</a></p>
 <h2>الفواتير</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead>
   <tbody>
@@ -20,7 +21,9 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <h2>المدفوعات</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>فاتورة</th><th>ملاحظات</th></tr></thead>
   <tbody>
@@ -37,6 +40,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <h2>المجاميع</h2>
 <p>إجمالي المشتريات: <span class="num">{{egp .Data.Statement.TotalPurchases}}</span></p>
 <p>إجمالي المدفوع: <span class="num">{{egp .Data.Statement.TotalPaid}}</span></p>

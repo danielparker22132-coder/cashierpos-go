@@ -675,7 +675,10 @@ func (s *Store) AddStock(ctx context.Context, user *auth.User, productID int64, 
 			return err
 		}
 		if !p.IsActive {
-			return errors.New("المنتج غير موجود")
+			// E2E E-L3: the product exists — it is inactive, not
+			// missing. (loadProductTx above still reports a
+			// genuinely missing product as "المنتج غير موجود".)
+			return errors.New("المنتج معطّل")
 		}
 		newQty, err := money.AddQtyChecked(p.Quantity, qty)
 		if err != nil {
@@ -716,7 +719,8 @@ func (s *Store) AdjustStock(ctx context.Context, user *auth.User, productID int6
 			return err
 		}
 		if !p.IsActive {
-			return errors.New("المنتج غير موجود")
+			// E2E E-L3: see AddStock — inactive is not missing.
+			return errors.New("المنتج معطّل")
 		}
 		diff := newQty - p.Quantity
 		// FIX-12 SW-L05: zero-difference adjust is a no-op — write no

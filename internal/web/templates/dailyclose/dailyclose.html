@@ -6,6 +6,7 @@
 </form>
 {{if .Data.Report}}
 {{with .Data.Report}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>البند</th><th>القيمة</th></tr></thead>
   <tbody>
@@ -24,7 +25,9 @@
     <tr><td>فرق الكاش (مجموع فروق الشيفتات)</td><td class="num">{{egp .CashDifference}}</td></tr>
   </tbody>
 </table>
+</div>
 <h2>شيفتات اليوم</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم</th><th>المستخدم</th><th>الحالة</th><th>رصيد الافتتاح</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th></tr></thead>
   <tbody>
@@ -43,6 +46,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{end}}
 
@@ -69,6 +73,7 @@
 
 {{if .Data.TopProducts}}
 <h3>المنتجات</h3>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>الكمية</th><th>الإيراد</th><th>الربح</th></tr></thead>
   <tbody>
@@ -77,9 +82,11 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{if .Data.Cashiers}}
 <h3>الكاشير</h3>
+<div class="table-wrap">
 <table>
   <thead><tr><th>الكاشير</th><th>عدد الفواتير</th><th>إجمالي المبيعات</th></tr></thead>
   <tbody>
@@ -88,9 +95,11 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{if .Data.PeakHours}}
 <h3>ساعات الذروة</h3>
+<div class="table-wrap">
 <table>
   <thead><tr><th>الساعة</th><th>عدد الفواتير</th><th>إجمالي المبيعات</th></tr></thead>
   <tbody>
@@ -99,9 +108,11 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{if .Data.ExpiryAlerts}}
 <h3>تنبيهات الصلاحية</h3>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>تاريخ الانتهاء</th><th>الكمية</th><th>الأيام المتبقية</th></tr></thead>
   <tbody>
@@ -110,9 +121,11 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{if .Data.StockLedger}}
 <h3>دفتر المخزون — منتج {{.Data.ProductID}}</h3>
+<div class="table-wrap">
 <table>
   <thead><tr><th>التاريخ</th><th>النوع</th><th>الكمية</th><th>سعر الشراء</th><th>ملاحظات</th></tr></thead>
   <tbody>
@@ -121,5 +134,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{end}}
 {{template "chrome-bottom" .}}

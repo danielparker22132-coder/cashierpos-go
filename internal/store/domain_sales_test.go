@@ -249,25 +249,45 @@ func TestB1SaleDiscountsAndPriceEdit(t *testing.T) {
 	if err == nil {
 		t.Fatal("cashier item discount should be refused")
 	}
-	// Supervisor invoice discount works; item discount capped at line gross.
-	// FIX-2 M-3: the capped discount leaves a net of 0, which is below
-	// BuyPrice, so the sale needs AllowBelowCost (the capping behaviour
-	// itself is unchanged: net 0, discount 2000).
+	// Oversized item discount is refused, not capped. E2E E-L5 REPLACES the old
+	// capping behaviour: an item discount larger than the line gross
+	// is now REFUSED with its own message instead of being silently
+	// capped to the gross (the cap then let the below-cost gate
+	// misreport the refusal as "السعر أقل من سعر الشراء"). The
+	// boundary stays allowed: a discount exactly equal to the gross
+	// sells at net 0 with AllowBelowCost.
 	// FIX-12 SW-M10 (§15 row 17): the supervisor no longer holds
-	// PermApproveBelowCost, so this capping shape is exercised as admin.
+	// PermApproveBelowCost, so this shape is exercised as admin.
 	b1OpenShiftFor(t, s, env.admin)
-	res, err := s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+	_, err = s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
 		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash", InvoiceDiscount: 500,
 		AllowBelowCost: true,
 		Lines:          []SaleLineInput{{ProductID: p.ID, Qty: 1000, ItemDiscount: 99999}},
 	})
-	if err != nil {
-		t.Fatalf("admin discount sale: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "خصم الصنف أكبر من إجمالي السطر") {
+		t.Fatalf("oversized item discount err = %v, want خصم الصنف أكبر من إجمالي السطر", err)
 	}
-	// Line gross 2000, item discount capped at 2000; the invoice discount
-	// is then capped at gross - item discounts = 0, so net is 0.
+	// Line gross 2000, item discount exactly 2000: net 0, allowed
+	// with AllowBelowCost; the invoice discount is then refused —
+	// the remainder after line discounts is 0.
+	res, err := s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash", InvoiceDiscount: 500,
+		AllowBelowCost: true,
+		Lines:          []SaleLineInput{{ProductID: p.ID, Qty: 1000, ItemDiscount: 2000}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "خصم الفاتورة أكبر من الإجمالي") {
+		t.Fatalf("invoice discount over remainder err = %v, want خصم الفاتورة أكبر من الإجمالي", err)
+	}
+	res, err = s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash",
+		AllowBelowCost: true,
+		Lines:          []SaleLineInput{{ProductID: p.ID, Qty: 1000, ItemDiscount: 2000}},
+	})
+	if err != nil {
+		t.Fatalf("at-cap item discount sale: %v", err)
+	}
 	if res.Net != 0 || res.Discount != 2000 {
-		t.Fatalf("capped discount result = %+v", res)
+		t.Fatalf("at-cap discount result = %+v", res)
 	}
 	// Cashier custom price refused; admin custom price allowed.
 	// (Admin shift already open above.)
@@ -778,6 +798,71 @@ func TestFix2_BelowCostNetViaInvoiceDiscount(t *testing.T) {
 	}
 	if n := auditCount(t, s, "بيع بخسارة"); n != 1 {
 		t.Fatalf("below-cost audit rows = %d, want 1", n)
+	}
+}
+
+// TestE2EFC_OversizedDiscountMessages (E2E E-L5): a discount larger
+// than its cap is refused with a discount-specific message — BEFORE
+// the below-cost gate, so the refusal never masquerades as "السعر
+// أقل من سعر الشراء". The refusal saves nothing. A genuinely
+// below-cost price still gets the below-cost message.
+func TestE2EFC_OversizedDiscountMessages(t *testing.T) {
+	s := testStore(t)
+	env := b1SaleEnvSetup(t, s)
+	pid := testProduct(t, s, "سكر", money.Cents(1000), money.Cents(2000), money.Qty(10000))
+	b1OpenShiftFor(t, s, env.admin)
+	invoiceCount := func() int {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM Invoices`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// Line discount 2500 > line gross 2000 (the L4 live repro shape:
+	// line_discount=100 on a 15.00 line). Refused as a discount
+	// error with and without AllowBelowCost — the validation runs
+	// before the below-cost gate either way.
+	for _, allow := range []bool{false, true} {
+		before := invoiceCount()
+		_, err := s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+			CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash", AllowBelowCost: allow,
+			Lines: []SaleLineInput{{ProductID: pid, Qty: 1000, ItemDiscount: money.Cents(2500)}}})
+		if err == nil || !strings.Contains(err.Error(), "خصم الصنف أكبر من إجمالي السطر") {
+			t.Fatalf("allow=%v: line discount err = %v, want خصم الصنف أكبر من إجمالي السطر", allow, err)
+		}
+		if invoiceCount() != before {
+			t.Fatalf("allow=%v: refused line discount saved an invoice", allow)
+		}
+	}
+	// Invoice discount 2500 > remainder 2000. Same: discount message,
+	// nothing saved.
+	before := invoiceCount()
+	_, err := s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash", InvoiceDiscount: money.Cents(2500),
+		Lines: []SaleLineInput{{ProductID: pid, Qty: 1000}}})
+	if err == nil || !strings.Contains(err.Error(), "خصم الفاتورة أكبر من الإجمالي") {
+		t.Fatalf("invoice discount err = %v, want خصم الفاتورة أكبر من الإجمالي", err)
+	}
+	if invoiceCount() != before {
+		t.Fatal("refused invoice discount saved an invoice")
+	}
+	// Regression: a genuinely below-cost price (unit 500 < buy 1000,
+	// no discounts at all) still gets the below-cost message.
+	_, err = s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash",
+		Lines: []SaleLineInput{{ProductID: pid, Qty: 1000, UnitPrice: money.Cents(500)}}})
+	if err == nil || !strings.Contains(err.Error(), "أقل من سعر الشراء") {
+		t.Fatalf("below-cost price err = %v, want أقل من سعر الشراء", err)
+	}
+	// Regression: a within-cap discount that pushes the net below
+	// cost (1500 of 2000 → net 500 < cost 1000) still gets the
+	// below-cost message, not a discount message.
+	_, err = s.CreateInvoice(env.ctx, env.admin, CreateInvoiceInput{
+		CustomerID: 1, SaleType: "retail", PaymentMethod: "Cash",
+		Lines: []SaleLineInput{{ProductID: pid, Qty: 1000, ItemDiscount: money.Cents(1500)}}})
+	if err == nil || !strings.Contains(err.Error(), "أقل من سعر الشراء") {
+		t.Fatalf("within-cap below-cost discount err = %v, want أقل من سعر الشراء", err)
 	}
 }
 

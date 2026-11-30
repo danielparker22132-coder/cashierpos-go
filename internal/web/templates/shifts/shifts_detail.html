@@ -2,6 +2,7 @@
 <h1>شيفت #{{.Data.Shift.ID}} — {{.Data.Shift.UserName}}</h1>
 <p>التاريخ: {{.Data.Shift.ShiftDate}} — الحالة: {{.Data.Shift.Status}} — الجلسات: {{.Data.Shift.SessionCount}}</p>
 {{if .Data.Summary}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>البند</th><th>القيمة</th></tr></thead>
   <tbody>
@@ -20,6 +21,7 @@
     <tr><td><span class="strong">الرصيد المتوقع في الدرج</span></td><td class="num"><span class="strong">{{egp .Data.Summary.ExpectedBalance}}</span></td></tr>
   </tbody>
 </table>
+</div>
 {{end}}
 {{if .Data.Shift.Notes}}<p>ملاحظات: {{.Data.Shift.Notes}}</p>{{end}}
 {{if .Data.Shift.IsOpen}}
@@ -29,6 +31,7 @@
 </form>
 {{end}}
 <h2>حركات الدرج</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>الوقت</th><th>النوع</th><th>المبلغ</th><th>السبب</th></tr></thead>
   <tbody>
@@ -39,7 +42,9 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <h2>عدّ الدرج</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المعدود</th><th>المتوقع</th><th>الفرق</th><th>الحالة</th><th>المراجعة</th></tr></thead>
   <tbody>
@@ -50,5 +55,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p><a class="btn" href="/shifts">رجوع للشيفت</a></p>
 {{template "chrome-bottom" .}}

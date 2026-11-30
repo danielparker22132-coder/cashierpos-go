@@ -7,7 +7,9 @@
     {{if .Data.Product.IsOffer}}<span class="store-old-price num">{{egp .Data.Product.OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .Data.Product.DisplayPrice}}</span>
   </p>
   {{if .Data.Product.IsOffer}}<p><span class="store-offer">{{if .Data.Product.OfferName}}{{.Data.Product.OfferName}}{{else}}عرض خاص{{end}}</span></p>{{end}}
-  <p class="store-stock {{if eq .Data.Product.StockQty 0}}out{{else if le .Data.Product.StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.Data.Product.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .Data.Product.StockQty 0}}نفذت الكمية{{else if le .Data.Product.StockQty 3000}}كمية محدودة ({{qty .Data.Product.StockQty}} متوفرة){{else}}متوفر الآن ({{qty .Data.Product.StockQty}} متوفرة){{end}}</span></p>
+  {{$unavail := and (gt .Data.Product.StockQty 0) (gt .Data.Product.MinQuantity 0) (lt .Data.Product.StockQty .Data.Product.MinQuantity)}}
+  <p class="store-stock {{if eq .Data.Product.StockQty 0}}out{{else if $unavail}}out{{else if le .Data.Product.StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.Data.Product.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .Data.Product.StockQty 0}}نفذت الكمية{{else if $unavail}}غير متاح للطلب حالياً{{else if le .Data.Product.StockQty 3000}}كمية محدودة ({{qty .Data.Product.StockQty}} متوفرة){{else}}متوفر الآن ({{qty .Data.Product.StockQty}} متوفرة){{end}}</span></p>
+  {{if $unavail}}<p class="store-cat">الكمية المتوفرة أقل من الحد الأدنى للطلب</p>{{end}}
   {{if gt .Data.Product.MinQtyUnits 1}}<p class="store-cat">الحد الأدنى للطلب: <span class="num">{{.Data.Product.MinQtyUnits}}</span></p>{{end}}
   <p class="store-unit">متاح — {{.Data.Product.Unit}}</p>
   {{if .Data.Product.Barcode}}<p class="store-barcode" id="product-barcode">الباركود: <span class="num" dir="ltr">{{.Data.Product.Barcode}}</span></p>{{else}}<p class="store-barcode" id="product-barcode" hidden></p>{{end}}
@@ -15,10 +17,10 @@
   <div class="store-actions">
     <span class="store-stepper">
       <button type="button" id="detail-dec" aria-label="تقليل الكمية">−</button>
-      <input id="detail-qty" class="qty-input" type="number" min="{{if gt .Data.Product.MinQtyUnits 1}}{{.Data.Product.MinQtyUnits}}{{else}}1{{end}}" max="1000" step="1" value="{{if gt .Data.Product.MinQtyUnits 1}}{{.Data.Product.MinQtyUnits}}{{else}}1{{end}}" aria-label="الكمية">
+      <input id="detail-qty" class="qty-input" type="number" min="{{if $unavail}}{{qty .Data.Product.StockQty}}{{else if gt .Data.Product.MinQtyUnits 1}}{{.Data.Product.MinQtyUnits}}{{else}}1{{end}}" max="{{if $unavail}}{{qty .Data.Product.StockQty}}{{else}}1000{{end}}" step="1" value="{{if $unavail}}{{qty .Data.Product.StockQty}}{{else if gt .Data.Product.MinQtyUnits 1}}{{.Data.Product.MinQtyUnits}}{{else}}1{{end}}" aria-label="الكمية">
       <button type="button" id="detail-inc" aria-label="زيادة الكمية">+</button>
     </span>
-    <button type="button" class="store-btn store-btn-primary" data-add-to-cart="{{.Data.Product.ID}}" data-add-to-cart-qty="detail-qty"{{if eq .Data.Product.StockQty 0}} disabled{{end}}>أضف إلى السلة</button>
+    <button type="button" class="store-btn store-btn-primary" data-add-to-cart="{{.Data.Product.ID}}" data-add-to-cart-qty="detail-qty"{{if or (eq .Data.Product.StockQty 0) $unavail}} disabled{{end}}>أضف إلى السلة</button>
     <a class="store-btn" href="/cart">عرض السلة</a>
   </div>
   <p><a href="/">عودة إلى المتجر</a></p>

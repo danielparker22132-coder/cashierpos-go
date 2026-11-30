@@ -24,6 +24,7 @@
 {{end}}
 
 <h2>السطور والفروقات</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>كمية النظام (لقطة أول مسح)</th><th>المعدود</th><th>الفرق</th></tr></thead>
   <tbody>
@@ -39,6 +40,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 
 <p>
 {{if and (index .Data "canManage") (eq $st.Status "open")}}

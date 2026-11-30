@@ -16,6 +16,7 @@
 {{if .Data.CanGlobal}}
 <h2>المدد الخاصة بالمستخدمين</h2>
 {{if .Data.Overrides}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>المستخدم</th><th>المدة الخاصة (دقيقة)</th><th></th></tr></thead>
   <tbody>
@@ -28,6 +29,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{else}}
 <p>لا توجد مدد خاصة لأي مستخدم</p>
 {{end}}

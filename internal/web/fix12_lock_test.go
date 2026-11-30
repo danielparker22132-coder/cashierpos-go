@@ -173,8 +173,16 @@ func TestFix12LockSettingsSaveNoticeHonest(t *testing.T) {
 	if strings.Contains(body, "تم حفظ إعدادات القفل التلقائي") {
 		t.Fatalf("warehouse save shows the false global notice %q", "تم حفظ إعدادات القفل التلقائي")
 	}
-	if !strings.Contains(body, "تم حفظ إعداد القفل التلقائي الخاص بك") {
-		t.Fatalf("warehouse save notice does not say only the own setting was saved; body excerpt: %.200s", body)
+	// E2E E-L4: the global is 15 (> 0), so the saved per-user value
+	// is inert until the global is 0 — the notice must say so
+	// instead of the old unconditional "تم حفظ إعداد القفل التلقائي
+	// الخاص بك" (that wording is kept only when the global is 0,
+	// where the own value actually applies).
+	if !strings.Contains(body, "عندما تكون المدة العامة 0") {
+		t.Fatalf("warehouse save notice does not say the own value applies only when the global is 0; body excerpt: %.200s", body)
+	}
+	if strings.Contains(body, "تم حفظ إعداد القفل التلقائي الخاص بك") {
+		t.Fatalf("warehouse save notice still uses the unconditional wording")
 	}
 	// The own override WAS saved (the notice's claim is true).
 	if got := strings.TrimSpace(e.st.GetSetting("auto_lock_minutes:wh")); got != "30" {

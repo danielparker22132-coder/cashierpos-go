@@ -199,6 +199,14 @@
         line.classList.add("out");
         text.textContent = "نفذت الكمية";
         Array.prototype.forEach.call(document.querySelectorAll('[data-add-to-cart="' + id + '"]'), function (b) { b.disabled = true; });
+      } else if (p.minQty > 1 && p.stock < p.minQty) {
+        // E-L7: stock below the minimum order quantity can never be
+        // ordered at any quantity — render it unavailable with a clear
+        // reason instead of the contradictory "limited stock" line,
+        // and disable Add (the server template renders the same state).
+        line.classList.add("out");
+        text.textContent = "غير متاح للطلب حالياً";
+        Array.prototype.forEach.call(document.querySelectorAll('[data-add-to-cart="' + id + '"]'), function (b) { b.disabled = true; });
       } else if (p.stock <= 3) {
         line.classList.add("low");
         text.textContent = "كمية محدودة (" + p.stock + " متوفرة)";
@@ -433,25 +441,32 @@
     if (!p || !modal || !body) { return; }
     var src = imageUrlFor(p, 600);
     var imgHtml = src ? '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(p.name) + '">' : "لا توجد صورة";
+    var minQty = p.minQty || 1;
     var stockHtml = '<p class="store-stock in"><span class="dot"></span><span class="store-stock-text">متوفر الآن</span></p>';
     if (p.stock !== null && p.stock !== undefined) {
       if (p.stock <= 0) { stockHtml = '<p class="store-stock out"><span class="dot"></span><span class="store-stock-text">نفذت الكمية</span></p>'; }
+      // E-L7: stock below the minimum order quantity can never be
+      // ordered — show it unavailable with the reason, like the grid.
+      else if (minQty > 1 && p.stock < minQty) { stockHtml = '<p class="store-stock out"><span class="dot"></span><span class="store-stock-text">غير متاح للطلب حالياً — الكمية المتوفرة أقل من الحد الأدنى للطلب</span></p>'; }
       else if (p.stock <= 3) { stockHtml = '<p class="store-stock low"><span class="dot"></span><span class="store-stock-text">كمية محدودة (' + p.stock + ' متوفرة)</span></p>'; }
       else { stockHtml = '<p class="store-stock in"><span class="dot"></span><span class="store-stock-text">متوفر الآن (' + p.stock + ' متوفرة)</span></p>'; }
     }
-    var minQty = p.minQty || 1;
     var maxAttr = (p.stock !== null && p.stock !== undefined) ? ' max="' + p.stock + '"' : ' max="1000"';
     // FB F-10: the out-of-stock state shows «نفذت الكمية» but the Add
     // button was still enabled — disable it, as the grid/detail
-    // templates do for stock 0.
-    var qvAddDisabled = (p.stock !== null && p.stock !== undefined && p.stock <= 0) ? " disabled" : "";
+    // templates do for stock 0. E-L7: same for stock below the minimum.
+    var qvAddDisabled = (p.stock !== null && p.stock !== undefined && (p.stock <= 0 || (minQty > 1 && p.stock < minQty))) ? " disabled" : "";
+    // E-L8: an offer shows the struck-through original price + the promo
+    // badge, exactly like the home card (store-old-price / store-offer).
+    var priceHtml = '<p>' + ((p.isOffer && p.original > p.price) ? '<span class="store-old-price num">' + fmtEGP(p.original) + '</span> ' : '') + '<span class="store-price num">' + fmtEGP(p.price) + '</span></p>' +
+      ((p.isOffer && p.original > p.price) ? '<p><span class="store-offer">عرض خاص</span></p>' : '');
     body.innerHTML =
       '<div class="store-detail-img">' + imgHtml + '</div>' +
       '<h3>' + escapeHtml(p.name) + '</h3>' +
       (p.category ? '<p class="store-cat">' + escapeHtml(p.category) + '</p>' : "") +
       (p.barcode ? '<p class="store-barcode">الباركود: <span class="num" dir="ltr">' + escapeHtml(p.barcode) + '</span></p>' : "") +
       '<p class="store-desc">' + escapeHtml(p.description || "لا يوجد وصف متاح لهذا المنتج.") + '</p>' +
-      '<p><span class="store-price num">' + fmtEGP(p.price) + '</span></p>' +
+      priceHtml +
       stockHtml +
       '<p class="store-unit">' + escapeHtml(p.unit) + '</p>' +
       '<div class="store-actions"><span class="store-stepper">' +
@@ -464,7 +479,14 @@
     var qvQty = byId("qv-qty");
     var dec = byId("qv-dec");
     var inc = byId("qv-inc");
-    if (dec && qvQty) { dec.addEventListener("click", function () { var v = parseInt(qvQty.value, 10) || minQty; qvQty.value = Math.max(minQty, v - 1); }); }
+    // E-L7: when stock is below the minimum the stepper's min (5) would
+    // sit above its max (3) — clamp the value/min to stock, mirroring
+    // the detail page. Add stays disabled, so nothing can be ordered.
+    if (qvQty && p.stock !== null && p.stock !== undefined && minQty > 1 && p.stock < minQty) {
+      qvQty.value = p.stock;
+      qvQty.min = p.stock;
+    }
+    if (dec && qvQty) { dec.addEventListener("click", function () { var v = parseInt(qvQty.value, 10) || parseInt(qvQty.min, 10) || 1; qvQty.value = Math.max(parseInt(qvQty.min, 10) || 1, v - 1); }); }
     if (inc && qvQty) { inc.addEventListener("click", function () { var v = parseInt(qvQty.value, 10) || minQty; var mx = parseInt(qvQty.max, 10) || 1000; qvQty.value = Math.min(mx, v + 1); }); }
   }
   function closeQuickView() {

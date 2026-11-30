@@ -4,6 +4,7 @@
   <a class="btn btn-primary" href="/payables/new">{{template "icon-plus"}} مستحق يدوي جديد</a>
   <a class="btn" href="/payables/alerts">{{template "icon-bell"}} تنبيهات الاستحقاق</a>
 </p>
+<div class="table-wrap">
 <table>
   <thead><tr><th>النوع</th><th>الطرف</th><th>المبلغ</th><th>المتبقي</th><th>تاريخ الاستحقاق</th><th>الوصف</th><th>الحالة</th><th>أنشأها</th><th></th></tr></thead>
   <tbody>
@@ -38,5 +39,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p class="hint">الكاشير مسموح له بالسداد أيضاً — لكن فقط بما يغطيه الدرج، ويُسجَّل من سدّد ومتى. المتبقي لا ينزل تحت الصفر أبداً</p>
 {{template "chrome-bottom" .}}

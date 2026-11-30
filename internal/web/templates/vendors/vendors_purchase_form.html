@@ -10,6 +10,7 @@
   <label>تاريخ الاستحقاق (اختياري) <input type="date" name="due_date"></label>
   <h2>الأصناف (صنف واحد على الأقل — الكمية &gt; 0 وسعر الشراء &gt; 0)</h2>
   <datalist id="purchase-products">{{range .Data.Products}}<option value="{{.Name}}">{{.Name}} — المخزون {{qty .Quantity}} {{.Unit}}</option>{{end}}</datalist>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الشراء (ج.م)</th><th>رقم التشغيلة</th><th>الصلاحية (من — إلى)</th></tr></thead>
     <tbody>
@@ -50,6 +51,7 @@
     </tr>
     </tbody>
   </table>
+  </div>
   <label>المدفوع عند الاستلام (ج.م — 0 إذا لم يُدفع شيء)
     <input name="paid" inputmode="decimal" value="0.00">
   </label>

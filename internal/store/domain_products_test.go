@@ -246,6 +246,31 @@ func TestB1AddAdjustStockPermissions(t *testing.T) {
 	}
 }
 
+// TestE2EFC_InactiveProductStockMessage (E2E E-L3): stock ops on an
+// inactive product report "المنتج معطّل" — the product exists, it is
+// inactive. A genuinely missing product still reports
+// "المنتج غير موجود".
+func TestE2EFC_InactiveProductStockMessage(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	admin := b1Admin(t, s)
+	p := b1MustProduct(t, s, admin, "زيت")
+	in := b1ProductInput("زيت")
+	in.IsActive = false
+	if _, err := s.UpdateProduct(ctx, admin, p.ID, in); err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
+	if _, err := s.AddStock(ctx, admin, p.ID, 1000); err == nil || !strings.Contains(err.Error(), "المنتج معطّل") {
+		t.Fatalf("AddStock inactive err = %v, want المنتج معطّل", err)
+	}
+	if _, err := s.AdjustStock(ctx, admin, p.ID, 5000, "تصحيح"); err == nil || !strings.Contains(err.Error(), "المنتج معطّل") {
+		t.Fatalf("AdjustStock inactive err = %v, want المنتج معطّل", err)
+	}
+	if _, err := s.AddStock(ctx, admin, 99999, 1000); err == nil || !strings.Contains(err.Error(), "المنتج غير موجود") {
+		t.Fatalf("AddStock missing err = %v, want المنتج غير موجود", err)
+	}
+}
+
 func b1ScaleBarcode(plu, value string) string {
 	body := "20" + plu + value
 	total := 0

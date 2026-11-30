@@ -38,10 +38,12 @@
     <button type="button" id="add-btn">إضافة</button>
   </div>
   <p class="hint" id="barcode-error" role="alert" hidden></p>
+  <div class="table-wrap">
   <table id="cart" class="cart-table">
     <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة (ج.م)</th><th>خصم الصنف (ج.م)</th><th>الإجمالي</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
+  </div>
   <div id="cart-lines"></div>
   <p class="hint" id="approx-legend" hidden>≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>
   <div class="pos-pay">
@@ -72,6 +74,7 @@
 </form>
 
 <h2>فواتير اليوم</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم الفاتورة</th><th>العميل</th><th>النوع</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>طريقة الدفع</th><th>البائع</th><th>الحالة</th><th></th></tr></thead>
   <tbody>
@@ -93,6 +96,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 
 <script>
 (function(){

@@ -16,6 +16,7 @@
 {{if $inv.Notes}}<p>ملاحظات: {{$inv.Notes}}</p>{{end}}
 
 {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>خصم الصنف</th><th>خصم العرض</th><th>مجاني</th><th>الإجمالي</th></tr></thead>
   <tbody>
@@ -32,6 +33,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 
 <p>
   الإجمالي: <span class="strong">{{egp $inv.Summary.Total}}</span> |
@@ -52,6 +54,7 @@
 {{end}}
 
 <h2>المدفوعات</h2>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المبلغ</th><th>الطريقة</th><th>التاريخ</th><th>ملاحظات</th></tr></thead>
   <tbody>
@@ -62,6 +65,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 
 <p>
   <a href="/sales/{{$inv.Summary.ID}}/print">طباعة A4</a> |

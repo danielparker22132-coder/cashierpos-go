@@ -9,6 +9,7 @@
   <p class="print-center">{{$inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}}</p>
   {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}
+<div class="table-wrap">
 <table>
     <thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الخصم</th><th>الإجمالي</th></tr></thead>
     <tbody>
@@ -23,6 +24,7 @@
     {{end}}
     </tbody>
   </table>
+  </div>
   <p>
     الإجمالي: {{egp $inv.Summary.Total}}<br>
     خصم يدوي: {{egp $inv.Summary.Discount}}<br>

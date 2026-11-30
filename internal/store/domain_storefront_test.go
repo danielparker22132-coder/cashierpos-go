@@ -404,6 +404,43 @@ func TestStorefront_CreatePublicOnlineOrder_Refusals(t *testing.T) {
 	}
 }
 
+func TestStorefront_StockBelowMinQty_NeverOrderable(t *testing.T) {
+	// E-L7: a product whose stock (3 units) is below its minimum order
+	// quantity (5 units) can never be ordered at any quantity. The
+	// storefront renders it unavailable (template + store.js); the
+	// checkout must agree — and the over-stock refusal stays the
+	// generic "الكمية المطلوبة غير متاحة" (F2, review-1: it must never
+	// leak the stock quantity).
+	ctx := context.Background()
+	s := testStore(t)
+	storefrontZones(t, s)
+	pid := storefrontProduct(t, s, "زيت", "مواد غذائية", 4000, 6000, 3000, "", false, true)
+	if _, err := s.DB.Exec(`UPDATE Products SET MinQuantity=5000 WHERE ProductID=?`, pid); err != nil {
+		t.Fatalf("set min qty: %v", err)
+	}
+	// qty 3 (== stock, < min): the minimum-quantity refusal.
+	if _, err := s.CreatePublicOnlineOrder(ctx, storefrontOrderInput(pid, 3000)); err == nil || !strings.Contains(err.Error(), "الحد الأدنى") {
+		t.Fatalf("qty 3 < min 5: err=%v, want الحد الأدنى refusal", err)
+	}
+	// qty 4 and 5 (> stock): the generic over-stock refusal.
+	for _, q := range []money.Qty{4000, 5000} {
+		_, err := s.CreatePublicOnlineOrder(ctx, storefrontOrderInput(pid, q))
+		if err == nil || !strings.Contains(err.Error(), "الكمية المطلوبة غير متاحة") {
+			t.Fatalf("qty %v > stock 3: err=%v, want generic over-stock refusal", q, err)
+		}
+		if strings.Contains(err.Error(), "3") {
+			t.Fatalf("qty %v: over-stock error leaks a quantity: %v", q, err)
+		}
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM OnlineOrders`).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("refused orders stored %d rows, want 0", n)
+	}
+}
+
 func TestStorefront_CreatePublicOnlineOrder_ZeroTotalRefused(t *testing.T) {
 	ctx := context.Background()
 

@@ -238,11 +238,14 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .totals-card{
   background:var(--surface);border:1px solid var(--border);border-radius:12px;
   padding:20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-  /* Clearance under the totals card = the sticky actions bar's own
-     height (44px button + 12px + 12px vertical padding = 68px) + one
-     12px gap, so the last totals row never slides under the sticky
-     bar; the bar's 1px top border sits inside the 12px gap. */
-  gap:12px;margin:12px 0 calc(44px + 12px + 12px + 12px);box-shadow:var(--shadow);
+  /* No clearance margin for the actions bar: the bar used to be
+     position:sticky;bottom:0, which pinned it to the viewport bottom
+     on first paint and covered the totals values at 1280x900/1600x900
+     (a margin below this card could not prevent that — it only
+     separates the two elements in flow, while the sticky bar overlays
+     whatever sits at the viewport bottom). The bar is now in normal
+     flow directly after this card, so it can never cover content. */
+  gap:12px;margin:12px 0;box-shadow:var(--shadow);
 }
 .totals-item{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .totals-label{color:var(--muted);font-size:14px}
@@ -250,8 +253,12 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .totals-value.net{color:var(--accent)}
 .totals-promo{grid-column:1/-1}
 .totals-promo:empty{display:none}
+/* In normal flow, never sticky: a sticky bottom bar pins itself to
+   the viewport bottom on first paint (its natural position is below
+   the fold) and covers the totals strip above it. In flow it sits
+   directly after the totals card and can never overlay content. */
 .pos-actions{
-  position:sticky;bottom:0;z-index:1;display:flex;gap:12px;flex-wrap:wrap;
+  display:flex;gap:12px;flex-wrap:wrap;
   background:var(--surface);border-top:1px solid var(--border);
   padding:12px 0;margin-top:16px;
 }
@@ -293,6 +300,7 @@ body.dark .btn-danger:hover{background:#f5f5f5}
 .form.inline{display:flex;flex-direction:row;gap:8px;align-items:center;flex-wrap:wrap;max-width:none}
 .form.inline label{flex-direction:row;align-items:center;gap:8px}
 .form.inline input,.form.inline select{width:auto}
+.form.inline label,.form.inline label input,.form.inline label select{min-width:0}
 .keycap{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:500;color:var(--muted);border:1px solid var(--border-strong);border-radius:4px;padding:2px 6px;line-height:1.2}
 /* Receipt line — the signature one-liner (number — net total —
    method) as a real strip, not body text: mono type on a quiet
@@ -379,4 +387,7 @@ tr.low-stock{background:var(--err-bg)}
   .totals-card{grid-template-columns:repeat(2,1fr)}
   .pos-actions{flex-direction:column}
   .pos-actions button,.pos-actions .btn{width:100%}
+  /* The primary's flex:1 1 200px basis becomes HEIGHT in this column
+     layout, stretching the save button to ~200px tall at 360px. */
+  .pos-actions .btn-primary{flex:none}
 }

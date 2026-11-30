@@ -8,6 +8,7 @@
   <label>بحث بالاسم أو الهاتف <input name="q" value="{{.Data.Q}}"></label>
   <button type="submit">بحث</button>
 </form>
+<div class="table-wrap">
 <table>
   <thead><tr><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>الرصيد الحي</th><th>حد الائتمان</th><th>الحالة</th><th></th></tr></thead>
   <tbody>
@@ -26,5 +27,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p class="hint">الرصيد المعروض هو المجموع الحي لمتبقي الفواتير غير الملغاة، وليس العمود المخزّن</p>
 {{template "chrome-bottom" .}}

@@ -4,6 +4,7 @@
 <p><a href="/notifications/manage">إدارة التنبيهات (مدير)</a> | <a href="/notifications/settings">إعدادات تنبيهاتي</a></p>
 <form method="post" action="/notifications/read-all" style="display:inline"><button type="submit">تعليم الكل كمقروء</button></form>
 {{if .Data.Items}}
+<div class="table-wrap">
 <table><tr><th>النوع</th><th>العنوان</th><th>النص</th><th>التاريخ</th><th>الحالة</th><th></th></tr>
 {{range .Data.Items}}<tr>
 <td>{{if eq .Type "price_drop"}}انخفاض سعر{{else if eq .Type "offer"}}عرض{{else if eq .Type "custom"}}مخصص{{else if eq .Type "scheduled"}}مجدول{{else if eq .Type "low_stock"}}مخزون منخفض{{else if eq .Type "audit_alert"}}تنبيه تدقيق{{else}}{{.Type}}{{end}}</td>
@@ -11,6 +12,7 @@
 <td>{{if .IsRead}}مقروءة{{else}}<span class="strong">جديدة</span>{{end}}</td>
 <td>{{if not .IsRead}}<form method="post" action="/notifications/{{.ID}}/read"><button type="submit">تعليم كمقروء</button></form>{{end}}</td>
 </tr>{{end}}</table>
+</div>
 {{else}}<p>لا توجد تنبيهات</p>{{end}}
 
 {{template "chrome-bottom" .}}

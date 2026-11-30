@@ -472,10 +472,21 @@ func productInputFromForm(r *http.Request, cur *store.Product) (store.ProductInp
 	in.IsExpiryTracked = formBool(r, "is_expiry_tracked")
 	in.IsWeighted = formBool(r, "is_weighted")
 	in.ScaleEnabled = formBool(r, "scale_enabled")
-	in.IsActive = formBool(r, "is_active")
-	if cur == nil {
+	// E2E E-L3: on EDIT, an absent is_active field preserves the
+	// stored value — the field is a checkbox, so a form that does not
+	// carry it must not silently deactivate the product. On CREATE
+	// the field is absent too (the form shows it only on edit), so a
+	// new product still defaults to active. (Known trade-off: with
+	// this rule the edit form's "مفعّل" checkbox can still activate
+	// an inactive product, but unchecking it no longer deactivates —
+	// absent and unchecked are indistinguishable in form data. A
+	// separate deactivate control would be needed to keep both.)
+	if _, present := r.Form["is_active"]; present {
+		in.IsActive = formBool(r, "is_active")
+	} else if cur == nil {
 		in.IsActive = true
 	}
+	// else (edit, field absent): keep the pre-populated cur.IsActive.
 	return in, nil
 }
 
@@ -1259,10 +1270,13 @@ func (s *Server) handleAPISalePreview(w http.ResponseWriter, r *http.Request) {
 			apiErr(w, http.StatusBadRequest, lerr)
 			return
 		}
-		disc := raw.ItemDiscount
-		if disc > lineGross {
-			disc = lineGross
+		// E2E E-L5: mirror creation — an oversized line discount is
+		// refused with its own message, not clamped.
+		if raw.ItemDiscount > lineGross {
+			apiErr(w, http.StatusBadRequest, fmt.Errorf("خصم الصنف أكبر من إجمالي السطر"))
+			return
 		}
+		disc := raw.ItemDiscount
 		lines = append(lines, store.PromoLine{ProductID: raw.ProductID, Category: p.Category,
 			Qty: raw.Qty, UnitPrice: unit, LineGross: lineGross, ItemDiscount: disc,
 			LineTotal: lineGross - disc, BuyPrice: p.BuyPrice})
@@ -1314,11 +1328,16 @@ func (s *Server) handleAPISalePreview(w http.ResponseWriter, r *http.Request) {
 			}
 			bases[i] = b
 		}
+		// E2E E-L5: mirror creation — an invoice discount larger than
+		// the remainder is refused with its own message, not capped.
 		effInvDiscount := in.InvoiceDiscount
-		if cap := gross - promo.LinePromoTotal; cap < 0 {
+		cap := gross - promo.LinePromoTotal
+		if cap < 0 {
 			cap = 0
-		} else if effInvDiscount > cap {
-			effInvDiscount = cap
+		}
+		if effInvDiscount > cap {
+			apiErr(w, http.StatusBadRequest, fmt.Errorf("خصم الفاتورة أكبر من الإجمالي"))
+			return
 		}
 		invPromoShares, aerr := store.AllocProRata(invPromo, bases)
 		if aerr != nil {

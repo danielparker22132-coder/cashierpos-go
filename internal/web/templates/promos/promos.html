@@ -10,6 +10,7 @@
   <a href="/promotions?status=inactive">معطّلة</a>
   {{if index .Data "canManage"}} | <a class="btn btn-primary" href="/promotions/new">+ عرض جديد</a>{{end}}
 </p>
+<div class="table-wrap">
 <table>
   <thead><tr><th>الاسم</th><th>النوع</th><th>القيمة</th><th>الصلاحية</th><th>الحالة</th><th></th></tr></thead>
   <tbody>
@@ -33,5 +34,6 @@
   {{end}}
   </tbody>
 </table>
+</div>
 <p class="hint">أنواع العروض: خصم نسبة مئوية على منتج، خصم نسبة مئوية على فئة، خصم مبلغ ثابت على الفاتورة، اشترِ واحصل على وحدات مجانًا، سعر ثابت لحزمة منتجات، خصم نسبة مئوية عند حد أدنى للفاتورة، خصم مبلغ ثابت على منتج، سعر ترويجي نهائي على منتج. الوحدات المجانية تنقص المخزون وتخفض الربح بتكلفتها دون أن تخفض الصافي</p>
 {{template "chrome-bottom" .}}

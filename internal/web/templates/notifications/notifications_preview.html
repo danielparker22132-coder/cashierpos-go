@@ -3,6 +3,7 @@
 <h1>معاينة تنبيه</h1>
 <h2>{{.Data.Notif.Title}}</h2>
 <p>{{.Data.Notif.Body}}</p>
+<div class="table-wrap">
 <table>
 <tr><th>النوع</th><td>{{if eq .Data.Notif.Type "price_drop"}}انخفاض سعر{{else if eq .Data.Notif.Type "offer"}}عرض{{else if eq .Data.Notif.Type "custom"}}مخصص{{else if eq .Data.Notif.Type "scheduled"}}مجدول{{else if eq .Data.Notif.Type "low_stock"}}مخزون منخفض{{else if eq .Data.Notif.Type "audit_alert"}}تنبيه تدقيق{{else}}{{.Data.Notif.Type}}{{end}}</td></tr>
 <tr><th>الاستهداف</th><td>{{notifAudience .Data.Notif.Audience}}</td></tr>
@@ -11,6 +12,7 @@
 <tr><th>الحالة</th><td>{{.Data.Notif.Status}}</td></tr>
 <tr><th>مرات الإرسال المسجلة</th><td>{{.Data.Sent}}</td></tr>
 </table>
+</div>
 <p><a href="/notifications/{{.Data.Notif.ID}}/log">سجل الإرسال الكامل</a> | <a href="/notifications/manage">عودة للإدارة</a></p>
 
 {{template "chrome-bottom" .}}

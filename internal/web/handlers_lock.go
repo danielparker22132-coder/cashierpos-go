@@ -525,7 +525,17 @@ func (s *Server) handleLockSettingsSave(w http.ResponseWriter, r *http.Request) 
 	// value was saved for them — they only saved their own override.
 	notice := "تم حفظ إعدادات القفل التلقائي"
 	if !canGlobal {
-		notice = "تم حفظ إعداد القفل التلقائي الخاص بك"
+		// E2E E-L4: a per-user value saved while the global is > 0 is
+		// inert (FIX-17 SW2-L07: global wins), so the confirmation
+		// must say so — the old unconditional "تم حفظ إعداد القفل
+		// التلقائي الخاص بك" claimed a value that never applies.
+		// Clearing the override (ownVal nil) needs no such qualifier:
+		// inheriting the global is exactly what happens then.
+		if ownVal != nil && s.Store.GetAutoLockMinutes() > 0 {
+			notice = "تم حفظ مدّتك الخاصة — تُفعَّل فقط عندما تكون المدة العامة 0"
+		} else {
+			notice = "تم حفظ إعداد القفل التلقائي الخاص بك"
+		}
 	}
 	_ = s.render(w, r, "autolock_settings.html", Page{Title: "إعدادات القفل التلقائي", Notice: notice, Data: s.lockSettingsDataFor(u)})
 }

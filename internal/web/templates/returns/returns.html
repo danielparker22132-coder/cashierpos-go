@@ -13,6 +13,7 @@
       <option value="Vodafone Cash">فودافون كاش</option>
     </select>
   </label>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>رقم المنتج</th><th>الكمية</th></tr></thead>
     <tbody>
@@ -21,6 +22,7 @@
       <tr><td><input name="product_id" inputmode="numeric"></td><td><input name="qty" inputmode="decimal"></td></tr>
     </tbody>
   </table>
+  </div>
   <button type="submit" class="btn btn-primary">{{template "icon-undo"}} تنفيذ المرتجع</button>
 </form>
 
@@ -45,6 +47,7 @@
   <button type="submit">عرض</button>
 </form>
 {{$hasApprox := false}}{{range .Data.Returns}}{{if approxReturn .UnitPrice .Qty .TotalRefund}}{{$hasApprox = true}}{{end}}{{end}}
+<div class="table-wrap">
 <table>
   <thead><tr><th>رقم المرتجع</th><th>الفاتورة</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>قيمة المرتجع</th><th>مجاني مسترد</th><th>السبب</th><th>المستخدم</th><th>التاريخ</th><th>طريقة الدفع</th></tr></thead>
   <tbody>
@@ -67,6 +70,7 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 <p><a class="btn" href="/returns/analysis">{{template "icon-chart"}} تحليلات المرتجعات</a></p>
 {{template "chrome-bottom" .}}

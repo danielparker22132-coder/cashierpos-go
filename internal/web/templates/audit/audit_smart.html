@@ -18,8 +18,10 @@
 <button type="submit">عرض</button>
 </div></form>
 {{if .Data.Rows}}
+<div class="table-wrap">
 <table><tr><th>البند</th><th>العدد</th><th>المبلغ</th></tr>
 {{range .Data.Rows}}<tr><td>{{.Label}}</td><td>{{.Count}}</td><td class="num">{{egp .Amount}}</td></tr>{{end}}</table>
+</div>
 {{else}}<p>لا توجد بيانات خلال الفترة المحددة</p>{{end}}
 <p><a href="/audit">عودة لسجل التدقيق</a></p>
 

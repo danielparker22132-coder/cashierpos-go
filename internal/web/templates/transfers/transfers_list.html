@@ -2,6 +2,7 @@
 <h1>التحويلات الإلكترونية</h1>
 <p><a class="btn btn-primary" href="/transfers/new">{{template "icon-plus"}} تسجيل تحويل إلكتروني</a></p>
 <p class="hint">الكل يرى التحويلات. الكاشير يستطيع الاعتماد أيضاً؛ الرفض للمدير/المشرف فقط</p>
+<div class="table-wrap">
 <table>
   <thead><tr><th>المرسل</th><th>المبلغ</th><th>الطريقة</th><th>المرجع</th><th>الحالة</th><th>التاريخ</th><th>راجعها</th><th>ملاحظة المراجعة</th><th></th></tr></thead>
   <tbody>
@@ -35,4 +36,5 @@
   {{end}}
   </tbody>
 </table>
+</div>
 {{template "chrome-bottom" .}}

@@ -33,7 +33,7 @@
   </label>
   <label><input type="checkbox" name="scale_enabled" value="1" {{if $p}}{{if $p.ScaleEnabled}}checked{{end}}{{end}}> الميزان مفعّل لهذا الصنف</label>
   <label>بادئة ميزان خاصة (اختياري) <input name="scale_prefix_override" value="{{if $p}}{{$p.ScalePrefixOverride}}{{end}}"></label>
-  {{if not $isNew}}<label><input type="checkbox" name="is_active" value="1" {{if $p}}{{if $p.IsActive}}checked{{end}}{{end}}> مفعّل</label>{{end}}
+  {{if not $isNew}}<label><input type="checkbox" name="is_active" value="1" {{if $p}}{{if $p.IsActive}}checked{{end}}{{end}}><input type="hidden" name="is_active" value="0"> مفعّل</label>{{end}}
   <button type="submit" class="btn-primary">حفظ</button>
   <a href="/products">إلغاء</a>
 </form>

@@ -311,8 +311,13 @@ func (s *Store) prepareSaleLines(ctx context.Context, user *auth.User, in Create
 		// (FIX-3 duplicate rule) — it is NOT recomputed from the
 		// (possibly averaged) unitPrice, so a mixed-price line keeps
 		// the exact total of its additions.
+		// E2E E-L5: an item discount larger than the line gross is
+		// refused with its own message, not silently capped and then
+		// misreported by the below-cost gate as "السعر أقل من سعر
+		// الشراء". A discount exactly equal to the gross stays
+		// allowed (net 0 — the below-cost gate still decides it).
 		if ln.itemDiscount > ln.lineGross {
-			ln.itemDiscount = ln.lineGross
+			return nil, nil, errors.New("خصم الصنف أكبر من إجمالي السطر")
 		}
 		ln.lineTotal = ln.lineGross - ln.itemDiscount
 		if p.Quantity <= 0 {
@@ -554,11 +559,18 @@ func (s *Store) CreateInvoice(ctx context.Context, user *auth.User, in CreateInv
 		promo.LinePromos[i] = 0
 		linePromoTotal -= saved
 	}
+	// E2E E-L5: an invoice discount larger than the remainder after
+	// line discounts and line promos is refused with its own message,
+	// not silently capped and then misreported by the below-cost gate
+	// as "السعر أقل من سعر الشراء". A discount exactly equal to the
+	// remainder stays allowed (the below-cost gate still decides it).
 	effInvDiscount := in.InvoiceDiscount
-	if cap := gross - totalItemDisc - linePromoTotal; cap < 0 {
+	cap := gross - totalItemDisc - linePromoTotal
+	if cap < 0 {
 		cap = 0
-	} else if effInvDiscount > cap {
-		effInvDiscount = cap
+	}
+	if effInvDiscount > cap {
+		return nil, errors.New("خصم الفاتورة أكبر من الإجمالي")
 	}
 	// R-P3: invoice-level promo capped at the remainder after the
 	// manual invoice discount.
