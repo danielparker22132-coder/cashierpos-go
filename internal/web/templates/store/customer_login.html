@@ -1,0 +1,14 @@
+{{template "store-top" .}}
+
+<div class="store-container">
+  <h1>دخول العملاء</h1>
+  <p>سجّل الدخول برقم هاتفك وكلمة السر لعرض سلتك المحفوظة وإشعاراتك.</p>
+  <form method="post" action="/customer/login" class="form">
+    <label>رقم الهاتف <input type="tel" name="phone" dir="ltr" autocomplete="tel" required autofocus value="{{.Data.Phone}}"></label>
+    <label>كلمة السر <input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit" class="store-btn store-btn-primary">دخول</button>
+  </form>
+  <p><a href="/store">عودة إلى المتجر</a></p>
+</div>
+
+{{template "store-bottom" .}}

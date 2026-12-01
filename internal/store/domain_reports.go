@@ -54,10 +54,32 @@ type ProfitReport struct {
 	To          string
 	TotalSales  money.Cents // Σ NetAmount (E2E E-M2) — same definition as SalesReportFor/DailyClose, NOT Σ TotalPrice
 	TotalCost   money.Cents
-	TotalProfit money.Cents
+	TotalProfit money.Cents // NET profit after returns (gross − profit reversed by returns)
 	BySaleType  []SaleTypeRow
 	Top10       []ProductProfitRow
 	Bottom10    []ProductProfitRow
+	// M2-9 (Python returns SMART): the gross → returns → net
+	// breakdown, so the admin sees gross profit, whether there
+	// are returns (count + refunded + profit reversed) and net
+	// profit after them, for ANY period. TotalProfit IS the net.
+	GrossProfit           money.Cents
+	ReturnsCount          int
+	ReturnsRefunded       money.Cents
+	ReturnsProfitReversed money.Cents
+	// M5-2 (Python FrmProfitAnalysis toggle, reports.py:691-704,
+	// load_report): the expenses leg. ExpensesTotal is the period's
+	// cash Expenses + admin AdminExpenses — BOTH tables are real shop
+	// costs (Python: "cash `Expenses` + admin `AdminExpenses`"), and
+	// is period-level only: no sale-type/product filter can scope
+	// expenses, so the filters above do not apply to it.
+	// ProfitAfterExpenses is the shown net in after-mode
+	// (TotalProfit − ExpensesTotal); TotalProfit itself stays the
+	// before-mode net, exactly as the report showed it before the
+	// toggle existed.
+	CashExpenses        money.Cents
+	AdminExpenses       money.Cents
+	ExpensesTotal       money.Cents
+	ProfitAfterExpenses money.Cents
 }
 
 // SaleTypeRow is profit grouped by sale type.
@@ -327,12 +349,16 @@ func reportRange(from, to string) error { return validateRange(from, to) }
 // FIX-17 SW2-L01: it also carries each product's returned quantity and
 // refunded revenue, so TopProducts can put qty/revenue on the same NET
 // basis as profit (the same rows, same day resolution, same filters).
+// M2-9: it also carries the return count + refunded total, so the
+// profit report can show the gross → returns → net breakdown.
 type returnProfitAdj struct {
 	total           money.Cents
 	byProduct       map[int64]money.Cents
 	bySaleType      map[string]money.Cents
 	byProductQty    map[int64]money.Qty
 	byProductRefund map[int64]money.Cents
+	count           int
+	refunded        money.Cents
 }
 
 // returnProfitAdjustments computes the profit to subtract for returns
@@ -363,17 +389,17 @@ func (s *Store) returnProfitAdjustments(ctx context.Context, from, to, saleType 
 			return err
 		}
 		type retRow struct {
-			invID      int64
-			productID  int64
-			refund     int64
-			qty        int64
-			buy        int64
-			voidedCost int64
-			canceled   sql.NullInt64
-			retDate    string
-			shiftID    int64
-			retID      int64
-			eventID    int64
+			invID       int64
+			productID   int64
+			refund      int64
+			qty         int64
+			buy         int64
+			voidedCost  int64
+			canceled    sql.NullInt64
+			retDate     string
+			shiftID     int64
+			retID       int64
+			eventID     int64
 			invSaleType string
 		}
 		var rets []retRow
@@ -419,6 +445,15 @@ func (s *Store) returnProfitAdjustments(ctx context.Context, from, to, saleType 
 			adj.total += effect
 			adj.byProduct[pr.productID] += effect
 			adj.bySaleType[pr.invSaleType] += effect
+			// M2-9: the same return rows feed the breakdown count
+			// + refunded total (same day resolution, same
+			// canceled/type filters as the profit adjustment).
+			adj.count++
+			refunded, rerr := money.AddChecked(adj.refunded, money.Cents(pr.refund))
+			if rerr != nil {
+				return rerr
+			}
+			adj.refunded = refunded
 			// FIX-17 SW2-L01: the same return also removes its qty
 			// and its refunded revenue from the product row.
 			adj.byProductQty[pr.productID] += money.Qty(pr.qty)
@@ -534,6 +569,9 @@ func (s *Store) SalesReportFor(ctx context.Context, user *auth.User, from, to st
 // saleType "" = all types; otherwise retail/wholesale/...
 func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, saleType string) (ProfitReport, error) {
 	var r ProfitReport
+	if user == nil {
+		return r, errors.New("يلزم تسجيل الدخول")
+	}
 	if err := rbac.Require(user.Role, rbac.PermViewProfitAnalysis); err != nil {
 		return r, err
 	}
@@ -612,9 +650,15 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 	// DailyClose — per sale type and per product as well as in total.
 	// byProd is adjusted here so the Top10/Bottom10 built below from
 	// it already carry the corrected profit.
+	// M2-9: capture the gross (before returns) and the returns
+	// breakdown first — TotalProfit below is the NET.
 	if adj, err := s.returnProfitAdjustments(ctx, from, to, saleType); err != nil {
 		return r, err
 	} else {
+		r.GrossProfit = r.TotalProfit
+		r.ReturnsCount = adj.count
+		r.ReturnsRefunded = adj.refunded
+		r.ReturnsProfitReversed = adj.total
 		r.TotalProfit -= adj.total
 		for i := range r.BySaleType {
 			r.BySaleType[i].TotalProfit -= adj.bySaleType[r.BySaleType[i].SaleType]
@@ -624,6 +668,31 @@ func (s *Store) ProfitReportFor(ctx context.Context, user *auth.User, from, to, 
 				pr.TotalProfit -= effect
 			}
 		}
+	}
+	// M5-2: the profit toggle's expenses leg (Python load_report):
+	// cash Expenses + admin AdminExpenses in the SAME date range,
+	// period-level only (the saleType filter above does not apply).
+	// The admin leg is user-scoped like list (admin/manager callers
+	// see the full total); the cash leg is unscoped, like Python's.
+	if cash, err := cashExpensesTotal(s.DB, from, to); err != nil {
+		return r, err
+	} else {
+		r.CashExpenses = cash
+	}
+	if admin, err := s.AdminExpensesTotal(ctx, user, from, to); err != nil {
+		return r, err
+	} else {
+		r.AdminExpenses = admin
+	}
+	if tot, err := money.AddChecked(r.CashExpenses, r.AdminExpenses); err != nil {
+		return r, err
+	} else {
+		r.ExpensesTotal = tot
+	}
+	if after, err := money.SubChecked(r.TotalProfit, r.ExpensesTotal); err != nil {
+		return r, err
+	} else {
+		r.ProfitAfterExpenses = after
 	}
 	// Products sorted by profit desc (same order as before).
 	all := make([]ProductProfitRow, 0, len(prodOrder))
@@ -656,7 +725,7 @@ func (s *Store) DebtsReportFor(ctx context.Context, user *auth.User) ([]DebtRow,
 	rows, err := s.DB.Query(`SELECT c.CustomerID,c.CustomerName,COALESCE(c.Phone,''),
 		COALESCE(SUM(i.RemainingAmount),0), COUNT(i.InvoiceID)
 		FROM Customers c JOIN Invoices i ON i.CustomerID=c.CustomerID
-		WHERE i.IsCanceled=0 AND i.RemainingAmount>0
+		WHERE i.IsCanceled=0 AND i.RemainingAmount>0 AND c.CustomerID<>1
 		GROUP BY c.CustomerID,c.CustomerName,c.Phone ORDER BY SUM(i.RemainingAmount) DESC`)
 	if err != nil {
 		return nil, 0, sumScanErr(err)
@@ -681,6 +750,11 @@ func (s *Store) DebtsReportFor(ctx context.Context, user *auth.User) ([]DebtRow,
 // LowStockProducts, returning []LowStockRow). Not duplicated here.
 
 // CanceledInvoicesFor returns canceled invoices in a range.
+// FX-I (L-B): the SELECT list carries the FULL CanceledAt /
+// InvoiceDate datetime — no substr(...,1,10) here. Both columns are
+// full Now() stamps; truncating them made formatLedgerTime render a
+// fabricated 00:00 for every row. The substr stays in the WHERE
+// range filter only.
 func (s *Store) CanceledInvoicesFor(ctx context.Context, user *auth.User, from, to string) ([]CanceledInvoiceRow, error) {
 	if err := rbac.Require(user.Role, rbac.PermViewReports); err != nil {
 		return nil, err
@@ -688,7 +762,7 @@ func (s *Store) CanceledInvoicesFor(ctx context.Context, user *auth.User, from, 
 	if err := reportRange(from, to); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(`SELECT InvoiceNumber,substr(COALESCE(CanceledAt,InvoiceDate),1,10),
+	rows, err := s.DB.Query(`SELECT InvoiceNumber,COALESCE(CanceledAt,InvoiceDate),
 		COALESCE(UserName,''),NetAmount,COALESCE(CanceledBy,''),COALESCE(CancelReason,'')
 		FROM Invoices WHERE IsCanceled=1 AND substr(COALESCE(CanceledAt,InvoiceDate),1,10) BETWEEN ? AND ?
 		ORDER BY InvoiceNumber DESC`, from, to)
@@ -777,6 +851,11 @@ func (s *Store) PaymentReportFor(ctx context.Context, user *auth.User, from, to 
 }
 
 // CustomerReportFor returns the per-customer report (Q-04).
+// FX-I (L-B): the invoices SELECT list carries the FULL InvoiceDate
+// datetime — no substr(...,1,10) here, for the same reason as
+// CanceledInvoicesFor (a full Now() stamp truncated to a date
+// rendered a fabricated 00:00). The substr stays in the WHERE range
+// filter only.
 func (s *Store) CustomerReportFor(ctx context.Context, user *auth.User, customerID int64, from, to string) (CustomerReport, error) {
 	var r CustomerReport
 	if err := rbac.Require(user.Role, rbac.PermViewCustomerReport); err != nil {
@@ -801,7 +880,7 @@ func (s *Store) CustomerReportFor(ctx context.Context, user *auth.User, customer
 		return r, err
 	}
 	r.Balance = bal
-	rows, err := s.DB.Query(`SELECT i.InvoiceID,i.InvoiceNumber,substr(i.InvoiceDate,1,10),i.NetAmount,i.PaidAmount,i.RemainingAmount,i.IsCanceled,
+	rows, err := s.DB.Query(`SELECT i.InvoiceID,i.InvoiceNumber,i.InvoiceDate,i.NetAmount,i.PaidAmount,i.RemainingAmount,i.IsCanceled,
 		COALESCE((SELECT -SUM(p.Amount) FROM Payments p WHERE p.InvoiceID=i.InvoiceID AND p.Amount<0),0)
 		FROM Invoices i WHERE i.CustomerID=? AND substr(i.InvoiceDate,1,10) BETWEEN ? AND ?
 		ORDER BY i.InvoiceDate DESC`, customerID, from, to)
@@ -849,8 +928,8 @@ func (s *Store) CustomerReportFor(ctx context.Context, user *auth.User, customer
 		return r, err
 	}
 	type rawPayment struct {
-		row     CustomerPaymentRow
-		invID   sql.NullInt64
+		row   CustomerPaymentRow
+		invID sql.NullInt64
 	}
 	var raw []rawPayment
 	for payRows.Next() {
@@ -1007,6 +1086,9 @@ func (s *Store) Dashboard(ctx context.Context, user *auth.User) (AdminDashboard,
 	if err := rbac.Require(user.Role, rbac.PermAccessDashboard); err != nil {
 		return d, err
 	}
+	// M4-1: global stale-shift sweep before the all-users open-shift
+	// count is read — a previous-day shift must not inflate it.
+	s.sweepStaleShiftsBestEffort(ctx)
 	today := Today()
 	var sales sql.NullInt64
 	// R22-E-F1: a failed SUM must surface instead of silently
@@ -1061,7 +1143,7 @@ func (s *Store) Dashboard(ctx context.Context, user *auth.User) (AdminDashboard,
 		}
 		d.TopDebts = debts
 	}
-	shiftRows, err := s.DB.Query(`SELECT ShiftID,COALESCE(UserName,''),ShiftDate,COALESCE(OpenTime,''),
+	shiftRows, err := s.DB.Query(`SELECT ShiftID,COALESCE(UserName,''),COALESCE(ShiftDate,''),COALESCE(OpenTime,''),
 		OpeningBalance FROM Shifts WHERE IsOpen=1 ORDER BY ShiftID DESC`)
 	if err == nil {
 		for shiftRows.Next() {
@@ -1141,11 +1223,16 @@ func (s *Store) ShiftMonitorFor(ctx context.Context, user *auth.User, from, to s
 	if err := rbac.Require(user.Role, rbac.PermShiftMonitor); err != nil {
 		return m, err
 	}
+	// M4-1: global stale-shift sweep before the all-users open-shift
+	// listing is read (Python hub.py/close.py sweep before any
+	// all-users listing) — a previous-day shift must not re-appear
+	// here as open.
+	s.sweepStaleShiftsBestEffort(ctx)
 	if err := reportRange(from, to); err != nil {
 		return m, err
 	}
 	m.From, m.To = from, to
-	shiftRows, err := s.DB.Query(`SELECT ShiftID,COALESCE(UserName,''),ShiftDate,COALESCE(OpenTime,''),
+	shiftRows, err := s.DB.Query(`SELECT ShiftID,COALESCE(UserName,''),COALESCE(ShiftDate,''),COALESCE(OpenTime,''),
 		OpeningBalance FROM Shifts WHERE IsOpen=1 ORDER BY ShiftID DESC`)
 	if err != nil {
 		return m, err
@@ -1261,7 +1348,26 @@ func (s *Store) ShiftMonitorFor(ctx context.Context, user *auth.User, from, to s
 
 // ExportReportCSV builds a CSV for a report kind (Admin/Manager only).
 // Kinds: sales, profit, debts, top_products, low_stock, canceled, payments, returns.
+// Unfiltered (saleType "" + after-expenses net), kept so existing
+// callers need no change.
 func (s *Store) ExportReportCSV(ctx context.Context, user *auth.User, kind, from, to string) ([]byte, string, error) {
+	return s.ExportReportCSVWithFilters(ctx, user, kind, from, to, "", "after")
+}
+
+// ExportReportCSVWithFilters is ExportReportCSV with the profit page's
+// filters carried through (R2F-B L-4): saleType scopes the profit
+// lines exactly like ProfitReportFor on the page, and profitView
+// picks which net figure the export totals ("before" = TotalProfit,
+// anything else = ProfitAfterExpenses, the page's after-mode net).
+// Non-profit kinds ignore both filters.
+func (s *Store) ExportReportCSVWithFilters(ctx context.Context, user *auth.User, kind, from, to, saleType, profitView string) ([]byte, string, error) {
+	if user == nil {
+		return nil, "", errors.New("يلزم تسجيل الدخول")
+	}
+	saleType = strings.TrimSpace(saleType)
+	if profitView != "before" {
+		profitView = "after"
+	}
 	if err := rbac.Require(user.Role, rbac.PermExportCSV); err != nil {
 		return nil, "", err
 	}
@@ -1281,17 +1387,27 @@ func (s *Store) ExportReportCSV(ctx context.Context, user *auth.User, kind, from
 			_ = w.Write([]string{d.Day, strconv.FormatInt(d.InvoiceCount, 10), strconv.FormatInt(int64(d.Total), 10)})
 		}
 		_ = w.Write([]string{"الإجمالي", strconv.FormatInt(r.InvoiceCount, 10), strconv.FormatInt(int64(r.TotalSales), 10)})
-	case "profit":
-		r, err := s.ProfitReportFor(ctx, user, from, to, "")
+	case "profit", "profit-analysis":
+		r, err := s.ProfitReportFor(ctx, user, from, to, saleType)
 		if err != nil {
 			return nil, "", err
+		}
+		// The exported net follows the page's toggle: before-mode
+		// exports the pre-expenses net, after-mode the net after
+		// expenses (the figure the page's card shows).
+		net := r.TotalProfit
+		if profitView != "before" {
+			net = r.ProfitAfterExpenses
 		}
 		_ = w.Write([]string{"المنتج", "الكمية (ملي)", "إجمالي المبيعات (قرش)", "الربح (قرش)"})
 		for _, p := range r.Top10 {
 			_ = w.Write([]string{p.ProductName, strconv.FormatInt(int64(p.QtySold), 10),
 				strconv.FormatInt(int64(p.TotalSales), 10), strconv.FormatInt(int64(p.TotalProfit), 10)})
 		}
-		_ = w.Write([]string{"الإجمالي", "", strconv.FormatInt(int64(r.TotalSales), 10), strconv.FormatInt(int64(r.TotalProfit), 10)})
+		_ = w.Write([]string{"الإجمالي", "", strconv.FormatInt(int64(r.TotalSales), 10), strconv.FormatInt(int64(net), 10)})
+		if profitView != "before" {
+			_ = w.Write([]string{"المصروفات (للفترة كلها)", "", "", strconv.FormatInt(int64(r.ExpensesTotal), 10)})
+		}
 	case "debts":
 		debts, total, err := s.DebtsReportFor(ctx, user)
 		if err != nil {

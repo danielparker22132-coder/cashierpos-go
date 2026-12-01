@@ -5,6 +5,36 @@ import (
 	"testing"
 )
 
+// M3-1: ParseMoneyExact normalises trailing zeros BEFORE the
+// 2-decimal-place check (Python add_vendor_balance, FIX ROUND 1
+// A-D4/A-D5): "100.250" is exactly 100.25, while a genuine third
+// decimal is still refused — never silently rounded.
+func TestM3_ParseMoneyExact(t *testing.T) {
+	accept := map[string]int64{
+		"100.250": 10025, "100.25": 10025, "10.50": 1050, "10.5": 1050,
+		"10": 1000, "10.00": 1000, "0.10": 10, "0.1": 10, ".5": 50,
+		"10000000": 1000000000, "  12.50 ج.م  ": 1250, "0": 0, "0.00": 0,
+	}
+	for in, want := range accept {
+		got, err := ParseMoneyExact(in)
+		if err != nil || int64(got) != want {
+			t.Fatalf("ParseMoneyExact(%q) = %d, %v, want %d", in, got, err, want)
+		}
+	}
+	refuse := []string{"10.005", "10.004", "0.001", "1.234", "abc", "", "1e3", ".", "-5", "-10.50", "10.00.5"}
+	for _, in := range refuse {
+		if _, err := ParseMoneyExact(in); err == nil {
+			t.Fatalf("ParseMoneyExact(%q) should be refused", in)
+		}
+	}
+	// ParseMoney itself is unchanged: it still refuses "100.250"
+	// (its callers keep the old behaviour — the add-balance form is
+	// the only ParseMoneyExact caller).
+	if _, err := ParseMoney("100.250"); err == nil {
+		t.Fatal("ParseMoney(\"100.250\") must still be refused")
+	}
+}
+
 func TestFix1_ParseMoneyRejectsMoreThanTwoDecimals(t *testing.T) {
 	if _, err := ParseMoney("10.005"); err == nil {
 		t.Fatal("ParseMoney(\"10.005\") should be refused (L2)")

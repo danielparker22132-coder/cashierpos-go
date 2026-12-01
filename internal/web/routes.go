@@ -34,6 +34,11 @@ func (s *Server) routes() {
 	s.registerLockRoutes(s.Mux) // G4 auto-lock (coordinator wiring 2026-11-25)
 	s.registerOrdersRoutes(s.Mux) // FIX-3 H1: staff online orders (web bell)
 	s.registerStoreRoutes(s.Mux)  // Lane A: public customer storefront (bare routes — no login)
+	// --- M5 admin expenses (Python→Go parity, Phase 2 Wave 2) ---
+	// Own block, separable from other lanes' route blocks: the
+	// handlers live in handlers_admin_expenses.go.
+	s.registerM5AdminExpensesRoutes(s.Mux)
+	s.registerCustomerRoutes(s.Mux) // M6: customer accounts (login + saved cart + own inbox)
 	s.Mux.HandleFunc("/hub", s.RequireLogin(s.handleHub))
 }
 
@@ -52,7 +57,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		username := strings.TrimSpace(r.FormValue("username"))
 		password := r.FormValue("password")
 		u, err := auth.Authenticate(s.Store.DB, username, password)
-		if err != nil {
+		if err != nil || u.Role == auth.RoleCustomer {
+			// M6: a customer account can never log in here (staff
+			// login) — it fails exactly like bad credentials, and
+			// never receives a staff session cookie. Customer login
+			// lives on the storefront (/customer/login).
+			if err == nil {
+				err = auth.ErrBadCredentials
+			}
 			// Generic failure for unknown user / wrong password (L-01: no
 			// user enumeration); empty-field messages come from
 			// auth.Authenticate (L-02). FIX-27 R27-C-F2/E-F1: gate
@@ -224,6 +236,13 @@ func (s *Server) handleHub(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/change-password?forced=1", http.StatusSeeOther)
 		return
 	}
+	// M4-1: global stale-shift sweep once per hub load, i.e. on every
+	// login (Python hub.py:989) — the per-user rollover only fires
+	// when THAT user's shift is consulted, so a user who never logs in
+	// again would leave his previous-day shift open forever. Any user
+	// logging in now closes EVERYONE's stale shifts. Best-effort: a
+	// sweep failure never blocks hub load.
+	_, _ = s.Store.CloseAllStaleShifts(r.Context(), false, nil)
 	d := s.hubData(u)
 	p := Page{Title: "الرئيسية", ActiveNav: "hub", Data: d}
 	if d.SummaryError != "" {

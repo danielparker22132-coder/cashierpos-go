@@ -6,7 +6,11 @@
 <label>الاسم الكامل <input name="full_name" value="{{.Data.User.FullName}}"></label>
 <label>كلمة السر {{if .Data.IsNew}}(مطلوبة){{else}}(فارغة = تبقى القديمة){{end}} <span class="pw-wrap"><input type="password" name="password"{{if .Data.IsNew}} required{{end}}><button type="button" data-pw-eye title="إظهار كلمة المرور" aria-label="إظهار كلمة المرور" aria-pressed="false" class="pw-eye-btn">{{template "icon-eye-open"}}{{template "icon-eye-off"}}</button></span></label>
 <label>الدور <select name="role">{{range .Data.Roles}}<option value="{{.}}"{{if eq . $.Data.User.Role}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-<p class="hint">الأدوار: admin مدير النظام · manager مدير (يساوي المدير في كل الصلاحيات) · cashier كاشير · supervisor مشرف · warehouse أمين مخزن</p>
+<p class="hint">الأدوار: admin مدير النظام · manager مدير (يساوي المدير في كل الصلاحيات) · cashier كاشير · supervisor مشرف · warehouse أمين مخزن · customer حساب عميل (متجر فقط، بلا أي صلاحية موظفين)</p>
+<label>رقم الهاتف <input type="tel" name="phone" dir="ltr" value="{{.Data.User.Phone}}" placeholder="01xxxxxxxxx"></label>
+<p class="hint">اختياري — يُحفَظ بصيغته الموحّدة (01xxxxxxxxx) ويُستخدم لتسجيل الدخول بالهاتف؛ لا يجوز أن يشاركه مستخدمان مفعّلان.</p>
+<label>العميل المرتبط (معرّف) <input type="number" name="customer_id" value="{{if .Data.User.HasCustomerID}}{{.Data.User.CustomerID}}{{end}}" min="1" step="1" placeholder="فارغ = بلا ارتباط"></label>
+<p class="hint">اختياري — يجب أن يكون عميلًا موجودًا؛ فارغ يلغي الارتباط عند التعديل.</p>
 <label><input type="checkbox" name="is_active" value="1"{{if .Data.User.IsActive}} checked{{end}}> مفعّل</label>
 <button type="submit" class="btn-primary">{{if .Data.IsNew}}إنشاء{{else}}حفظ التعديلات{{end}}</button>
 </form>

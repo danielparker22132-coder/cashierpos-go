@@ -25,6 +25,11 @@
       <button type="submit" aria-label="بحث">بحث</button>
     </form>
     <button type="button" class="store-cart-btn" id="cart-open-btn" aria-label="عربة التسوق">عربة التسوق <span class="store-cart-count" id="cart-badge" hidden>0</span></button>
+    {{/* M6: logged-in customer state on the storefront header. Guests see
+      the customer login link; logged-in customers see their name, their
+      account, and logout. No staff wording anywhere on public pages. */}}
+    {{if .Customer}}<span class="store-customer">مرحبًا، {{if .Customer.FullName}}{{.Customer.FullName}}{{else}}{{.Customer.UserName}}{{end}}</span> <a class="store-account-link" href="/customer/account">حسابي</a>
+    <form method="post" action="/customer/logout" style="display:inline"><button type="submit" class="store-account-link">تسجيل الخروج</button></form>{{else}}<a class="store-account-link" href="/customer/login">دخول العملاء</a>{{end}}
   </div>
 </header>
 {{if .Error}}<div class="store-container"><div class="store-alert err" role="alert">{{.Error}}</div></div>{{end}}

@@ -97,7 +97,8 @@ type StoreProduct struct {
 // ListStoreProducts returns the public catalog: fresh DB read per call
 // (no cache). Filters: active only, not expired (ExpiryDate == "" or
 // >= Today()), weighted (scale) products excluded (DECISIONS Q6 — v1
-// has no kg pricing). Stock-0 products ARE included (F11, fix lane
+// has no kg pricing). M8: demo rows (IsDemo=1) are test data and are
+// NEVER in the public catalog. Stock-0 products ARE included (F11, fix lane
 // FA): they render «نفذت الكمية» + a disabled Add button; checkout
 // still refuses them (CreatePublicOnlineOrder). Ordered by name, as
 // ListProducts is.
@@ -105,7 +106,7 @@ func (s *Store) ListStoreProducts(ctx context.Context) ([]*StoreProduct, error) 
 	rows, err := s.DB.QueryContext(ctx, `SELECT ProductID,ProductName,Category,Unit,RetailPrice,
 		ImageURL,Barcode,Quantity,MinQuantity
 		FROM Products
-		WHERE IsActive=1 AND IsWeighted=0
+		WHERE IsActive=1 AND IsWeighted=0 AND IsDemo=0
 			AND (ExpiryDate IS NULL OR ExpiryDate='' OR substr(ExpiryDate,1,10)>=?)
 		ORDER BY ProductName`, Today())
 	if err != nil {
@@ -490,6 +491,11 @@ func (s *Store) CreatePublicOnlineOrder(ctx context.Context, in PublicOnlineOrde
 			return nil, errors.New("المنتج غير موجود")
 		}
 		if !p.IsActive {
+			return nil, errors.New("المنتج غير موجود")
+		}
+		// M8: demo rows are test data — never orderable from the
+		// public storefront, even by a crafted direct product ID.
+		if p.IsDemo {
 			return nil, errors.New("المنتج غير موجود")
 		}
 		if p.IsWeighted {

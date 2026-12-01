@@ -5,6 +5,16 @@
 <p>الحالة: <span class="strong">{{.Data.Status.StatusText}}</span> — التاريخ: {{.Data.Status.Date}}</p>
 {{end}}
 
+{{if .Data.Orphan}}
+<p class="alert warn">يوجد شيفت مفتوح من يوم سابق (رقم {{.Data.Orphan.ID}} بتاريخ {{if .Data.Orphan.ShiftDate}}{{.Data.Orphan.ShiftDate}}{{else}}بدون تاريخ{{end}}) — أغلقه أولاً قبل فتح شيفت جديد</p>
+{{if can $.User "close_own_shift"}}
+<form method="post" action="/shifts/close" class="form inline" data-confirm="هل أنت متأكد من إغلاق الشيفت السابق رقم {{.Data.Orphan.ID}}؟">
+  <input type="hidden" name="shift_id" value="{{.Data.Orphan.ID}}">
+  <button type="submit" class="btn btn-primary">إغلاق الشيفت السابق</button>
+</form>
+{{end}}
+{{end}}
+
 {{if .Data.OpenShift}}
   <h2>شيفت مفتوح #{{.Data.OpenShift.ID}} — {{.Data.OpenShift.UserName}}</h2>
   {{if .Data.Summary}}
@@ -70,7 +80,7 @@
         <td class="num">{{egp .ExpectedAmount}}</td>
         <td class="num">{{egp .Difference}} ({{.DifferenceStatus}})</td>
         <td>{{if eq .ReviewStatus "approved"}}معتمد{{else if eq .ReviewStatus "rejected"}}مرفوض{{else}}قيد الانتظار{{end}}</td>
-        <td>{{.ReviewedBy}} {{.ReviewedAt}}</td>
+        <td>{{.ReviewedBy}} {{ledgerTime .ReviewedAt}}</td>
         <td>
           {{if eq .ReviewStatus "pending"}}
             {{if and (can $.User "review_cash_count") (or (not (eq .CountedBy $.User.UserName)) (eq $.User.Role "manager") (eq $.User.Role "admin"))}}
@@ -164,7 +174,7 @@
   <tbody>
   {{range .Data.Movements}}
     <tr>
-      <td>{{.MovementDate}}</td>
+      <td>{{ledgerTime .MovementDate}}</td>
       <td>{{.UserName}}</td>
       <td>{{.MovementType}}</td>
       <td class="num">{{egp .Amount}}</td>
@@ -212,7 +222,7 @@
       <td>{{.Category}}</td>
       <td class="num">{{egp .Amount}}</td>
       <td>{{.UserName}}</td>
-      <td>{{.ExpenseDate}}</td>
+      <td>{{ledgerTime .ExpenseDate}}</td>
     </tr>
   {{else}}
     <tr><td colspan="5">لا توجد مصروفات اليوم</td></tr>
@@ -220,5 +230,5 @@
   </tbody>
 </table>
 </div>
-<p><a class="btn" href="/expenses">إدارة المصروفات</a> <a class="btn" href="/returns">المرتجعات</a> <a class="btn" href="/dailyclose">الإغلاق اليومي</a></p>
+<p><a class="btn" href="/expenses">إدارة المصروفات</a> <a class="btn" href="/returns">المرتجعات</a> <a class="btn" href="/dailyclose">الإغلاق اليومي</a> <a class="btn" href="/shifts/stale-history">سجل الإغلاق التلقائي</a></p>
 {{template "chrome-bottom" .}}

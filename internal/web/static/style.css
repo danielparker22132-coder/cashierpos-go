@@ -137,6 +137,11 @@ footer{text-align:center;color:var(--muted);padding:16px;font-size:12px;border-t
   font-family:ui-monospace,Consolas,monospace;
   font-variant-numeric:tabular-nums;
 }
+/* M7-3 stocktake diff colours (Python stocktake.py:538-545: shortage
+   red "err" tint, surplus green "ok" tint; zero plain). Theme vars so
+   both light and dark modes keep contrast. */
+.diff-surplus{background:var(--ok-bg);color:var(--ok-text);font-weight:600}
+.diff-shortage{background:var(--err-bg);color:var(--err-text);font-weight:600}
 
 /* ---- Alerts ---- */
 .alert{

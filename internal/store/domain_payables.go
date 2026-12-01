@@ -22,9 +22,16 @@
 //     at all; admin/manager/supervisor/cashier may.
 //   - Due date is optional (FIX-12 SW-M01) and the reason/description
 //     is required (FIX-12 SW-M02).
-//   - Settling a manual payable does NOT change Vendors.CurrentBalance or
-//     CourierDebts: it is its own ledger. (If jony wants it linked to the
-//     vendor balance, that is a follow-up decision — see report.)
+//   - Settling a manual payable DOES change Vendors.CurrentBalance
+//     (M1-3, one truth with the Python payables-balance fix): a vendor
+//     payable raises the balance when added and lowers it when settled
+//     or cancelled-with-remaining, always inside the SAME transaction
+//     as the Payables write. Courier payables never touch any vendor
+//     balance. The vendor ledger's running balance ends EXACTLY at
+//     CurrentBalance (see vendorLedgerMoves in m1_payables.go).
+//   - Settle: the cash leg (CashBox 'out') is written inside the SAME
+//     transaction as the Payables update (M1-4) — never committed
+//     before it, unlike Python's still-vulnerable split.
 package store
 
 import (
@@ -98,16 +105,26 @@ func (s *Store) CreatePayable(ctx context.Context, user *auth.User, in PayableIn
 		}
 	}
 	var id int64
-	err := s.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		partyName := strings.TrimSpace(in.PartyName)
 		if kind == "vendor" {
 			if in.PartyID == 0 {
 				return errors.New("برجاء اختيار المورد")
 			}
-			if err := tx.QueryRow(`SELECT VendorName FROM Vendors WHERE VendorID=?`, in.PartyID).Scan(&partyName); err == sql.ErrNoRows {
+			// FX-D #1: a stored balance that is ALREADY negative is
+			// corrupt state — refuse loudly BEFORE the INSERT (mirror
+			// CreatePurchase FX-B #5) instead of letting
+			// adjustVendorBalanceTx silently clamp it to zero below
+			// and breaking the M1 one-truth invariant (ledger final
+			// ≠ CurrentBalance). No payable row is created.
+			var curBal int64
+			if err := tx.QueryRow(`SELECT VendorName,CurrentBalance FROM Vendors WHERE VendorID=?`, in.PartyID).Scan(&partyName, &curBal); err == sql.ErrNoRows {
 				return errors.New("المورد غير موجود")
 			} else if err != nil {
 				return err
+			}
+			if curBal < 0 {
+				return errors.New("رصيد المورد الحالي سالب — لا يمكن إضافة مستحق يدوي قبل تصحيح الرصيد")
 			}
 		} else {
 			if partyName == "" {
@@ -124,9 +141,24 @@ func (s *Store) CreatePayable(ctx context.Context, user *auth.User, in PayableIn
 		if err != nil {
 			return err
 		}
+		// M1-3 (one truth): a vendor payable raises CurrentBalance
+		// by its amount in the SAME transaction; couriers are
+		// skipped (no balance column). The new id is marked
+		// balance-repaired so the legacy repair never double-adds it.
+		clampNote := ""
+		if kind == "vendor" {
+			if clamped, err := adjustVendorBalanceTx(tx, in.PartyID, in.Amount); err != nil {
+				return err
+			} else if clamped > money.Cents(1) {
+				clampNote = fmt.Sprintf(" — تحذير: تم تقييد الرصيد بمقدار %s", money.FormatEGP(clamped))
+			}
+			if err := markPayableBalanceRepairedTx(tx, id); err != nil {
+				return err
+			}
+		}
 		return AuditTx(tx, user.ID, user.UserName, "إضافة مستحق يدوي", "payables", nil, 0, 0, "",
-			fmt.Sprintf("مستحق يدوي (%s) — %s — %s — يستحق %s", kind, partyName,
-				money.FormatEGP(in.Amount), strings.TrimSpace(in.DueDate)))
+			fmt.Sprintf("مستحق يدوي (%s) — %s — %s — يستحق %s%s", kind, partyName,
+				money.FormatEGP(in.Amount), strings.TrimSpace(in.DueDate), clampNote))
 	})
 	if err != nil {
 		return 0, err
@@ -271,7 +303,7 @@ func (s *Store) SettlePayable(ctx context.Context, user *auth.User, id int64, am
 		return 0, err
 	}
 	var remainingAfter money.Cents
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		var p Payable
 		var amt, rem int64
 		if err := tx.QueryRow(`SELECT Kind,PartyID,PartyName,Amount,Remaining,DueDate,Description,Status
@@ -315,6 +347,9 @@ func (s *Store) SettlePayable(ctx context.Context, user *auth.User, id int64, am
 			int64(remainingAfter), status, nullableStr(paidAt), id); err != nil {
 			return err
 		}
+		// M1-4: the cash leg below and the Payables update above are
+		// in this ONE transaction — the cash is never committed
+		// before the payable update (Python's D1 split, not copied).
 		if method == "Cash" {
 			if _, err := tx.Exec(`INSERT INTO CashBox(UserID,UserName,ShiftID,MovementType,Amount,Reason,MovementDate)
 				VALUES(?,?,?,'out',?, ?,?)`, user.ID, user.UserName, shiftID, int64(amount),
@@ -322,10 +357,25 @@ func (s *Store) SettlePayable(ctx context.Context, user *auth.User, id int64, am
 				return err
 			}
 		}
+		// M1-3 (one truth): a vendor settlement lowers
+		// CurrentBalance by the settled amount in the SAME
+		// transaction, and writes its PayablePayments row so the
+		// vendor ledger can credit it. Couriers are skipped.
+		clampNote := ""
+		if p.Kind == "vendor" {
+			if clamped, err := adjustVendorBalanceTx(tx, p.PartyID, -amount); err != nil {
+				return err
+			} else if clamped > money.Cents(1) {
+				clampNote = fmt.Sprintf(" — تحذير: تم تقييد الرصيد بمقدار %s", money.FormatEGP(clamped))
+			}
+			if err := insertPayablePaymentTx(tx, id, amount, method, user.UserName, Now(), shiftID, strings.TrimSpace(notes), nil); err != nil {
+				return err
+			}
+		}
 		return AuditTx(tx, user.ID, user.UserName, "سداد مستحق يدوي", "payables", nil, 0, 0, "",
-			fmt.Sprintf("سداد مستحق (%s) — %s — %s (%s) — سدّدها %s في %s — المتبقي %s — ملاحظات: %s",
+			fmt.Sprintf("سداد مستحق (%s) — %s — %s (%s) — سدّدها %s في %s — المتبقي %s — ملاحظات: %s%s",
 				p.Kind, p.PartyName, money.FormatEGP(amount), method, user.UserName, Now(),
-				money.FormatEGP(remainingAfter), strings.TrimSpace(notes)))
+				money.FormatEGP(remainingAfter), strings.TrimSpace(notes), clampNote))
 	})
 	if err != nil {
 		return 0, err
@@ -337,9 +387,16 @@ func (s *Store) SettlePayable(ctx context.Context, user *auth.User, id int64, am
 // from open/partial status and only for Admin/Manager (manage_payables);
 // a paid payable is final and can never be cancelled, and an already
 // cancelled payable cannot be cancelled again. A reason is required and
-// is recorded in the audit row. Cancelling moves NO money and never
-// touches the drawer; the remaining is kept as the record of what was
+// is recorded in the audit row. Cancelling moves NO drawer money and
+// never touches CashBox; the remaining is kept as the record of what was
 // cancelled, and the row leaves the default list.
+//
+// M1-3: cancelling a VENDOR payable with remaining > 0 reverses the
+// vendor balance by that remaining in the same transaction (the add
+// raised it; the one-truth invariant needs it back). A cancel at zero
+// remaining changes nothing. Couriers have no balance to reverse.
+// CancelledAt is stamped so the vendor ledger can credit the reversal
+// (a pre-lane cancel has no stamp and is skipped whole by the ledger).
 func (s *Store) CancelPayable(ctx context.Context, user *auth.User, id int64, reason string) error {
 	if err := rbac.Require(user.Role, rbac.PermManagePayables); err != nil {
 		return err
@@ -348,7 +405,7 @@ func (s *Store) CancelPayable(ctx context.Context, user *auth.User, id int64, re
 	if reason == "" {
 		return errors.New("سبب الإلغاء مطلوب")
 	}
-	return s.Tx(ctx, func(tx *sql.Tx) error {
+	return s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		var p Payable
 		var amt, rem int64
 		if err := tx.QueryRow(`SELECT Kind,PartyID,PartyName,Amount,Remaining,DueDate,Description,Status
@@ -366,12 +423,22 @@ func (s *Store) CancelPayable(ctx context.Context, user *auth.User, id int64, re
 		case "cancelled":
 			return errors.New("هذا المستحق ملغى بالفعل")
 		}
-		if _, err := tx.Exec(`UPDATE Payables SET Status='cancelled' WHERE PayableID=?`, id); err != nil {
+		if _, err := tx.Exec(`UPDATE Payables SET Status='cancelled', CancelledAt=? WHERE PayableID=?`, Now(), id); err != nil {
 			return err
 		}
+		// M1-3: reverse the vendor balance by the cancelled
+		// remaining (same tx). Zero remaining → no change.
+		clampNote := ""
+		if p.Kind == "vendor" && p.Remaining > 0 {
+			if clamped, err := adjustVendorBalanceTx(tx, p.PartyID, -p.Remaining); err != nil {
+				return err
+			} else if clamped > money.Cents(1) {
+				clampNote = fmt.Sprintf(" — تحذير: تم تقييد الرصيد بمقدار %s", money.FormatEGP(clamped))
+			}
+		}
 		return AuditTx(tx, user.ID, user.UserName, "إلغاء مستحق يدوي", "payables", nil, 0, 0, "",
-			fmt.Sprintf("إلغاء مستحق (%s) — %s — %s — المتبقي %s — السبب: %s",
-				p.Kind, p.PartyName, money.FormatEGP(p.Amount), money.FormatEGP(p.Remaining), reason))
+			fmt.Sprintf("إلغاء مستحق (%s) — %s — %s — المتبقي %s — السبب: %s%s",
+				p.Kind, p.PartyName, money.FormatEGP(p.Amount), money.FormatEGP(p.Remaining), reason, clampNote))
 	})
 }
 

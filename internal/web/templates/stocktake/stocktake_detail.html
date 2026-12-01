@@ -33,7 +33,13 @@
       <td>{{$ln.ProductName}}</td>
       <td class="num">{{qty $ln.SystemQty}}</td>
       <td class="num">{{qty $ln.CountedQty}}</td>
-      <td class="num">{{qty $ln.Difference}}</td>
+      {{/* M7-3 (Python stocktake.py:533-536): explicit sign — "+5"
+           surplus (green), "-5" shortage (red), plain "0". The
+           dir="ltr" span keeps the sign on the left in RTL: a bare
+           "+5" in this centre-aligned cell flips to "5+" (Python live
+           defect, 2026-11-30). .num is already direction:ltr; the span
+           is belt-and-braces and is what the pixel proof measures. */}}
+      <td class="num {{if gt $ln.Difference 0}}diff-surplus{{else if lt $ln.Difference 0}}diff-shortage{{end}}"><span dir="ltr">{{signedQty $ln.Difference}}</span></td>
     </tr>
   {{else}}
     <tr><td colspan="4">لم يُعدّ أي منتج بعد في هذه الجلسة</td></tr>

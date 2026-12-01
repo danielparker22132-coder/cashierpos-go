@@ -128,6 +128,7 @@
   {{if can .User "access_dashboard"}}<a href="/dashboard" data-label="لوحة تحكم المدير">لوحة تحكم المدير</a>{{end}}
   {{if can .User "manage_users"}}<a href="/users" data-label="المستخدمون">المستخدمون</a>{{end}}
   {{if can .User "register_expense"}}<a href="/expenses" data-label="المصروفات">المصروفات</a>{{end}}
+  {{if can .User "register_expense"}}<a href="/admin-expenses" data-label="المصروفات الإدارية">المصروفات الإدارية</a>{{end}}
   {{if can .User "view_attendance"}}<a href="/attendance" data-label="الحضور">الحضور</a>{{end}}
   {{if can .User "access_daily_close"}}<a href="/dailyclose" data-label="الإغلاق اليومي">الإغلاق اليومي</a>{{end}}
   {{if can .User "view_audit"}}<a href="/audit" data-label="التدقيق">التدقيق</a>{{end}}
@@ -221,6 +222,7 @@
 <div class="hub-panel" id="hub-panel-s5" hidden><div class="hub">
   {{if can .User "manage_users"}}<a class="card" href="/users"><span class="card-icon">{{template "icon-user"}}</span><span class="card-title">المستخدمون</span><span class="card-desc">حسابات وأدوار</span></a>{{end}}
   {{if can .User "register_expense"}}<a class="card" href="/expenses"><span class="card-icon">{{template "icon-minus"}}</span><span class="card-title">المصروفات</span><span class="card-desc">تسجيل مصروف جديد</span></a>{{end}}
+  {{if can .User "register_expense"}}<a class="card" href="/admin-expenses"><span class="card-icon">{{template "icon-minus"}}</span><span class="card-title">المصروفات الإدارية</span><span class="card-desc">مصروفات إدارية وتقارير الربح</span></a>{{end}}
   {{if can .User "view_attendance"}}<a class="card" href="/attendance"><span class="card-icon">{{template "icon-calendar-check"}}</span><span class="card-title">الحضور</span><span class="card-desc">حضور وانصراف الموظفين</span></a>{{end}}
   {{if can .User "access_daily_close"}}<a class="card" href="/dailyclose"><span class="card-icon">{{template "icon-lock"}}</span><span class="card-title">الإغلاق اليومي</span><span class="card-desc">إغلاق يوم العمل</span></a>{{end}}
   {{if can .User "view_audit"}}<a class="card" href="/audit"><span class="card-icon">{{template "icon-shield"}}</span><span class="card-title">التدقيق</span><span class="card-desc">إجراءات وتنبيهات التدقيق</span></a>{{end}}

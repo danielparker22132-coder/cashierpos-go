@@ -51,13 +51,13 @@ type Shift struct {
 
 // ShiftSummary is the live financial summary of a shift (H-08/H-09).
 type ShiftSummary struct {
-	ShiftID                int64
-	UserID                 int64
-	UserName               string
-	ShiftDate              string
-	IsOpen                 bool
-	OpeningBalance         money.Cents
-	CashSales              money.Cents
+	ShiftID        int64
+	UserID         int64
+	UserName       string
+	ShiftDate      string
+	IsOpen         bool
+	OpeningBalance money.Cents
+	CashSales      money.Cents
 	// PR4-L3: sale cash a canceled invoice leaves in the drawer
 	// (non-cash return, or return in another shift) — retained cash,
 	// NOT a sale: the canceled invoice is excluded from TotalSales /
@@ -595,15 +595,18 @@ func canceledCountTx(tx *sql.Tx, date string) (int, error) {
 func scanShift(row *sql.Row) (*Shift, error) {
 	var sh Shift
 	var exp, act, diff sql.NullInt64
-	var closeTime, notes, diffStatus sql.NullString
+	var closeTime, notes, diffStatus, shiftDate sql.NullString
 	var isOpen int
-	err := row.Scan(&sh.ID, &sh.UserID, &sh.UserName, &sh.ShiftDate, &sh.OpenTime,
+	err := row.Scan(&sh.ID, &sh.UserID, &sh.UserName, &shiftDate, &sh.OpenTime,
 		&closeTime, &sh.Status, &sh.OpeningBalance, &exp, &act, &diff,
 		&diffStatus, &sh.TotalSalesCash, &sh.TotalSalesCredit,
 		&sh.TotalReturns, &sh.TotalExpenses, &sh.RetainedCanceledCashTotal, &notes, &isOpen, &sh.SessionCount)
 	if err != nil {
 		return nil, err
 	}
+	// M4-1 NULL-date rule: a NULL ShiftDate is stale, not an error —
+	// it scans as "" (the orphan banner renders "بدون تاريخ").
+	sh.ShiftDate = shiftDate.String
 	sh.CloseTime = closeTime.String
 	sh.Notes = notes.String
 	sh.DifferenceStatus = diffStatus.String
@@ -748,6 +751,9 @@ func shiftSummaryTx(tx *sql.Tx, shiftID int64) (*ShiftSummary, error) {
 	// payment — it must not kill the fallback, or the PaidAmount
 	// is lost from CashSales while the return's CashBox out leg
 	// still subtracts the same money (double subtraction).
+	// M2-2: a debt-offset TRACE row is not a payment either — it
+	// must not kill the fallback, or the PaidAmount is lost from
+	// CashSales while the return's debt write-down still stands.
 	hasAnyPayment := map[int64]bool{}
 	if len(invIDs) > 0 {
 		ph := strings.Repeat("?,", len(invIDs))
@@ -756,8 +762,9 @@ func shiftSummaryTx(tx *sql.Tx, shiftID int64) (*ShiftSummary, error) {
 		for i, id := range invIDs {
 			args[i] = id
 		}
+		args = append(args, ReturnDebtOffsetNotes)
 		anyRows, err := tx.Query(`SELECT DISTINCT InvoiceID FROM Payments
-			WHERE InvoiceID IN (`+ph+`) AND Amount >= 0`, args...)
+			WHERE InvoiceID IN (`+ph+`) AND Amount >= 0 AND COALESCE(Notes,'') <> ?`, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -1155,8 +1162,15 @@ func (s *Store) ShiftSummary(ctx context.Context, shiftID int64) (*ShiftSummary,
 // actual balance), so Difference is 0 and status is متوازن. When auto
 // is true this is the day-rollover close (F32-4): no permission check,
 // audit attributed to the shift owner, Notes flagged, and NO CashBox
-// 'close' row is posted.
-func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes string) (*ShiftSummary, error) {
+// 'close' row is posted. manualSweep is the manual-sweep variant of
+// the same rollover close (R2 B-M3): identical semantics — no CashBox
+// 'close' row, expected=actual, no permission check — but the audit
+// row (and Shifts.Notes) is flagged "إغلاق يدوي" instead of
+// "إغلاق تلقائي — يوم جديد", so the history can tell a manual-sweep
+// close from a genuine auto-close. It is NOT the manual CloseShift
+// path (auto=false, manualSweep=false), which posts the CashBox
+// 'close' row and attributes the audit to the acting user.
+func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes string, manualSweep bool) (*ShiftSummary, error) {
 	sh, err := getShiftTx(tx, shiftID)
 	if err != nil {
 		return nil, err
@@ -1173,9 +1187,14 @@ func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes 
 	diff := money.Cents(0)
 	status := DifferenceStatus(diff)
 	now := Now()
+	rollover := auto || manualSweep
 	rolloverFlag := ""
-	if auto {
-		rolloverFlag = fmt.Sprintf("إغلاق تلقائي — يوم جديد — شيفت رقم %d بتاريخ %s", shiftID, sh.ShiftDate)
+	if rollover {
+		if manualSweep {
+			rolloverFlag = fmt.Sprintf("إغلاق يدوي — شيفت رقم %d بتاريخ %s", shiftID, sh.ShiftDate)
+		} else {
+			rolloverFlag = fmt.Sprintf("إغلاق تلقائي — يوم جديد — شيفت رقم %d بتاريخ %s", shiftID, sh.ShiftDate)
+		}
 		if notes == "" {
 			notes = rolloverFlag
 		}
@@ -1207,7 +1226,7 @@ func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes 
 	if err != nil {
 		return nil, err
 	}
-	if !auto {
+	if !rollover {
 		actorID, actorName := int64(0), ""
 		if actor != nil {
 			actorID, actorName = actor.ID, actor.UserName
@@ -1222,7 +1241,7 @@ func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes 
 	action := "إغلاق شيفت"
 	detail := fmt.Sprintf("إغلاق شيفت رقم %d — المتوقع %s، الفعلي %s، الفرق %s (%s)",
 		shiftID, money.FormatEGP(expected), money.FormatEGP(actual), money.FormatEGP(diff), status)
-	if auto {
+	if rollover {
 		detail = fmt.Sprintf("%s — المتوقع %s، الفعلي %s، الفرق %s (%s)",
 			rolloverFlag, money.FormatEGP(expected), money.FormatEGP(actual), money.FormatEGP(diff), status)
 	} else if actor != nil {
@@ -1235,62 +1254,90 @@ func closeShiftTx(tx *sql.Tx, actor *auth.User, shiftID int64, auto bool, notes 
 	return sum, nil
 }
 
-// AutoCloseStaleShifts auto-closes every open shift of userID dated
-// before today (F32-4). Actual = expected, no CashBox 'close' row, and
-// it never opens a new shift. Returns the auto-closed shift ids.
-func (s *Store) AutoCloseStaleShifts(ctx context.Context, userID int64) ([]int64, error) {
-	var closed []int64
-	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT ShiftID FROM Shifts WHERE UserID=? AND IsOpen=1
-			AND ShiftDate IS NOT NULL AND ShiftDate<? ORDER BY ShiftID`, userID, Today())
-		if err != nil {
-			return err
-		}
-		var ids []int64
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		rows.Close()
-		for _, id := range ids {
-			if _, err := closeShiftTx(tx, nil, id, true, ""); err != nil {
-				return err
-			}
-			closed = append(closed, id)
-		}
-		return nil
-	})
-	return closed, err
-}
-
-func autoCloseStaleShiftsTx(tx *sql.Tx, userID int64) ([]int64, error) {
-	rows, err := tx.Query(`SELECT ShiftID FROM Shifts WHERE UserID=? AND IsOpen=1
-		AND ShiftDate IS NOT NULL AND ShiftDate<? ORDER BY ShiftID`, userID, Today())
+// AutoCloseStaleShiftsReport auto-closes every open shift of userID
+// dated before today (F32-4), one shift per transaction — the per-user
+// rollover with the global sweep's shape (R2 #7): a poisoned shift is
+// recorded in Failed (and in the audit log, in the same "فشل إغلاق
+// الشيفت رقم …" row shape as the global sweep) and the rollover keeps
+// closing the rest, so one bad row can never abort the batch or fail
+// the caller. Actual = expected, no CashBox 'close' row, and it never
+// opens a new shift. Only a listing failure (never a per-shift close
+// failure) returns an error. M4-2: when the admin auto-close toggle
+// is OFF it returns an empty report and closes nothing — NO auto-close
+// runs anywhere while OFF. M4-1: a NULL ShiftDate counts as stale.
+// Each per-shift close runs under TxImmediate (R2 #9): the summary is
+// computed after the write lock is acquired, so a return committed
+// while the rollover runs is reflected in the stored snapshot. A
+// failed shift is marked nothing — it stays open and stale, so the
+// next global sweep still attempts it (R2 #7c).
+func (s *Store) AutoCloseStaleShiftsReport(ctx context.Context, userID int64) (*StaleShiftReport, error) {
+	rep := &StaleShiftReport{}
+	if !s.AutoCloseStaleShiftsEnabled() {
+		return rep, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT ShiftID,UserID,UserName,ShiftDate FROM Shifts
+		WHERE UserID=? AND IsOpen=1 AND (ShiftDate IS NULL OR ShiftDate<?) ORDER BY ShiftID`, userID, Today())
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
+	type staleRow struct {
+		id       int64
+		userID   int64
+		userName string
+		date     sql.NullString
+	}
+	var stale []staleRow
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var r staleRow
+		if err := rows.Scan(&r.id, &r.userID, &r.userName, &r.date); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ids = append(ids, id)
+		stale = append(stale, r)
 	}
 	rows.Close()
-	var closed []int64
-	for _, id := range ids {
-		if _, err := closeShiftTx(tx, nil, id, true, ""); err != nil {
-			return nil, err
-		}
-		closed = append(closed, id)
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
-	return closed, nil
+	for _, r := range stale {
+		err := s.TxImmediate(ctx, func(tx *sql.Tx) error {
+			_, err := closeShiftTx(tx, nil, r.id, true, "", false)
+			return err
+		})
+		if err != nil {
+			// Same post-commit re-read as the global sweep: a close
+			// may have committed before the error surfaced — that
+			// shift IS closed (and audited by its closer), never failed.
+			var isOpen int
+			if qerr := s.DB.QueryRow(`SELECT IsOpen FROM Shifts WHERE ShiftID=?`, r.id).Scan(&isOpen); qerr == nil && isOpen == 0 {
+				rep.Closed = append(rep.Closed, r.id)
+				continue
+			}
+			rep.Failed = append(rep.Failed, StaleShiftFailure{ShiftID: r.id, Error: err.Error()})
+			// The failure itself is visible in the audit log, not
+			// silently dropped (same row shape as the global sweep).
+			_ = s.Audit(r.userID, r.userName, "إغلاق شيفت", "شيفت", nil, 0, 0, "",
+				fmt.Sprintf("فشل إغلاق الشيفت رقم %d%s: %v", r.id, staleShiftDateLabel(r.date), err))
+			continue
+		}
+		rep.Closed = append(rep.Closed, r.id)
+	}
+	return rep, nil
+}
+
+// AutoCloseStaleShifts auto-closes every open shift of userID dated
+// before today (F32-4). Actual = expected, no CashBox 'close' row, and
+// it never opens a new shift. Returns the auto-closed shift ids.
+// Per-shift failures are reported by AutoCloseStaleShiftsReport and
+// audited there; this wrapper returns only the closed ids with a nil
+// error for them, so one poisoned shift never fails the caller
+// (GetShiftStatus, OpenShiftForUser, CloseShift).
+func (s *Store) AutoCloseStaleShifts(ctx context.Context, userID int64) ([]int64, error) {
+	rep, err := s.AutoCloseStaleShiftsReport(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return rep.Closed, nil
 }
 
 // OpenShift opens a shift for the user (H-01..H-06). Only on an
@@ -1317,12 +1364,24 @@ func (s *Store) OpenShift(ctx context.Context, user *auth.User, opening money.Ce
 	if opening > money.MaxOpeningCents {
 		return 0, errors.New("رصيد الافتتاح كبير جداً — تجاوز الحد الأقصى المسموح به (100,000,000 ج.م)")
 	}
+	// R2 #7: rollover FIRST, outside this tx — the per-user rollover
+	// closes one shift per transaction and never fails on a poisoned
+	// row, so it cannot abort the open; and a rollover must never run
+	// nested inside the caller's tx. Failed ids are collected: a stale
+	// shift the rollover just tried and failed on (audited) must not
+	// block today's work — the orphan guard below exempts exactly
+	// those ids. A stale shift never attempted (toggle OFF) still
+	// trips the guard, exactly as before.
+	rollover, rerr := s.AutoCloseStaleShiftsReport(ctx, user.ID)
+	if rerr != nil {
+		return 0, rerr
+	}
+	failedRollover := map[int64]bool{}
+	for _, f := range rollover.Failed {
+		failedRollover[f.ShiftID] = true
+	}
 	var shiftID int64
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		// Rollover first: a previous-day open shift auto-closes here.
-		if _, err := autoCloseStaleShiftsTx(tx, user.ID); err != nil {
-			return err
-		}
 		today := Today()
 		// Already open today (H-05)?
 		var openID int64
@@ -1337,16 +1396,42 @@ func (s *Store) OpenShift(ctx context.Context, user *auth.User, opening money.Ce
 		}
 		// Safety net: an orphan open shift from another date must
 		// never be silently continued (normally unreachable: the
-		// rollover above already closed it).
-		var orphanID int64
-		err = tx.QueryRow(`SELECT ShiftID FROM Shifts WHERE UserID=? AND IsOpen=1 AND ShiftDate<>?
-			ORDER BY ShiftID DESC LIMIT 1`, user.ID, today).Scan(&orphanID)
-		if err == nil {
-			return fmt.Errorf("يوجد شيفت مفتوح من يوم سابق (رقم %d) — أغلقه أولاً قبل فتح شيفت جديد", orphanID)
-		}
-		if err != sql.ErrNoRows {
+		// rollover above already closed it). M4-1 NULL-date rule: a
+		// NULL ShiftDate is stale too (NULL <> today is NULL, not
+		// true, so the bare <> predicate missed it).
+		// All surviving stale shifts must be rollover-failed to be
+		// exempted (R2 #7a): one never-attempted orphan among them
+		// still trips the guard.
+		orphanRows, err := tx.Query(`SELECT ShiftID FROM Shifts WHERE UserID=? AND IsOpen=1 AND (ShiftDate IS NULL OR ShiftDate<>?)
+			ORDER BY ShiftID DESC`, user.ID, today)
+		if err != nil {
 			return err
 		}
+		var orphanIDs []int64
+		for orphanRows.Next() {
+			var oid int64
+			if err := orphanRows.Scan(&oid); err != nil {
+				orphanRows.Close()
+				return err
+			}
+			orphanIDs = append(orphanIDs, oid)
+		}
+		orphanRows.Close()
+		for _, oid := range orphanIDs {
+			if !failedRollover[oid] {
+				return fmt.Errorf("يوجد شيفت مفتوح من يوم سابق (رقم %d) — أغلقه أولاً قبل فتح شيفت جديد", oid)
+			}
+		}
+		// Any orphan surviving here is a rollover-failed id:
+		// known-poisoned — the rollover just tried it and failed
+		// (audited) — it stays open for admin handling and the
+		// global sweep keeps attempting it, but it must not block
+		// opening today's shift (R2 #7a). DELIBERATE deviation from
+		// Python, which refuses until the orphan is closed by hand:
+		// a legacy absurd opening can never auto-close, so strict
+		// parity would block the user from working at all until an
+		// admin repairs the data. The exemption is narrow: only
+		// shifts THIS call's rollover attempted and failed.
 		// Closed shift today?
 		var closedID, closedOpening int64
 		var closedSessions int
@@ -1436,14 +1521,20 @@ func (s *Store) CloseShift(ctx context.Context, user *auth.User, shiftID int64) 
 	if user == nil {
 		return nil, errors.New("يلزم تسجيل الدخول")
 	}
-	var sum *ShiftSummary
-	err := s.Tx(ctx, func(tx *sql.Tx) error {
-		// Rollover consult first (only when closing "my" shift).
-		if shiftID == 0 {
-			if _, err := autoCloseStaleShiftsTx(tx, user.ID); err != nil {
-				return err
-			}
+	// R2 #7: rollover first, outside this tx (only when closing "my"
+	// shift) — a poisoned stale shift is audited and skipped, never
+	// fatal to this close.
+	if shiftID == 0 {
+		if _, err := s.AutoCloseStaleShifts(ctx, user.ID); err != nil {
+			return nil, err
 		}
+	}
+	var sum *ShiftSummary
+	// R2 #9: TxImmediate — the close persists a computed summary, so
+	// it must read that summary after acquiring the write lock, like
+	// the sweep closes; a return committed mid-close is reflected
+	// instead of persisted stale.
+	err := s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		var targetID int64
 		if shiftID != 0 {
 			sh, err := getShiftTx(tx, shiftID)
@@ -1472,7 +1563,7 @@ func (s *Store) CloseShift(ctx context.Context, user *auth.User, shiftID int64) 
 			targetID = id
 		}
 		var err error
-		sum, err = closeShiftTx(tx, user, targetID, false, "")
+		sum, err = closeShiftTx(tx, user, targetID, false, "", false)
 		return err
 	})
 	if err != nil {
@@ -1547,14 +1638,16 @@ func (s *Store) ListShiftsByDate(ctx context.Context, date string) ([]*Shift, er
 	for rows.Next() {
 		var sh Shift
 		var exp, act, diff sql.NullInt64
-		var closeTime, notes, diffStatus sql.NullString
+		var closeTime, notes, diffStatus, shiftDate sql.NullString
 		var isOpen int
-		if err := rows.Scan(&sh.ID, &sh.UserID, &sh.UserName, &sh.ShiftDate, &sh.OpenTime,
+		if err := rows.Scan(&sh.ID, &sh.UserID, &sh.UserName, &shiftDate, &sh.OpenTime,
 			&closeTime, &sh.Status, &sh.OpeningBalance, &exp, &act, &diff,
 			&diffStatus, &sh.TotalSalesCash, &sh.TotalSalesCredit,
 			&sh.TotalReturns, &sh.TotalExpenses, &sh.RetainedCanceledCashTotal, &notes, &isOpen, &sh.SessionCount); err != nil {
 			return nil, err
 		}
+		// M4-1 NULL-date rule: see scanShift.
+		sh.ShiftDate = shiftDate.String
 		sh.CloseTime = closeTime.String
 		sh.Notes = notes.String
 		sh.DifferenceStatus = diffStatus.String
@@ -1643,13 +1736,13 @@ type DailyCloseReport struct {
 	// exceed the invoice's at-sale cash — the excess left the
 	// drawer today and must leave NetCash too.
 	CancelRefundExcess money.Cents
-	TotalExpenses     money.Cents
-	TotalProfit       money.Cents
-	NetCash           money.Cents
-	InvoiceCount      int
-	CanceledCount     int
-	CashDifference    money.Cents
-	Shifts            []*Shift
+	TotalExpenses      money.Cents
+	TotalProfit        money.Cents
+	NetCash            money.Cents
+	InvoiceCount       int
+	CanceledCount      int
+	CashDifference     money.Cents
+	Shifts             []*Shift
 }
 
 // DailyClose builds the daily close report for a date (default today).
@@ -1667,6 +1760,10 @@ func (s *Store) DailyClose(ctx context.Context, user *auth.User, date string) (*
 	if strings.TrimSpace(date) == "" {
 		date = Today()
 	}
+	// M4-1: global stale-shift sweep before the day's shifts are read
+	// (Python close.py load_close) — best-effort, never blocks the
+	// daily close itself.
+	s.sweepStaleShiftsBestEffort(ctx)
 	rep := &DailyCloseReport{Date: date}
 	err := s.Tx(ctx, func(tx *sql.Tx) error {
 		// Active invoices of the day.
@@ -1731,6 +1828,7 @@ func (s *Store) DailyClose(ctx context.Context, user *auth.User, date string) (*
 		// a payment — it must not kill the fallback (same double
 		// subtraction as the shift summary: the fallback PaidAmount
 		// is lost from TotalCash while the return still subtracts).
+		// M2-2: a debt-offset TRACE row is not a payment either.
 		hasAnyPayment := map[int64]bool{}
 		if len(invIDs) > 0 {
 			ph := strings.Repeat("?,", len(invIDs))
@@ -1739,8 +1837,9 @@ func (s *Store) DailyClose(ctx context.Context, user *auth.User, date string) (*
 			for i, id := range invIDs {
 				args[i] = id
 			}
+			args = append(args, ReturnDebtOffsetNotes)
 			anyRows, err := tx.Query(`SELECT DISTINCT InvoiceID FROM Payments
-				WHERE InvoiceID IN (`+ph+`) AND Amount >= 0`, args...)
+				WHERE InvoiceID IN (`+ph+`) AND Amount >= 0 AND COALESCE(Notes,'') <> ?`, args...)
 			if err != nil {
 				return err
 			}

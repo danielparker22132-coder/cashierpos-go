@@ -307,6 +307,13 @@ func TestReportsCSVAndDashboard(t *testing.T) {
 
 	// Dashboard + shift monitor (today-based values use seeded 2026-11-25 rows,
 	// so only structural assertions here).
+	// M4-1: the global sweep closes previous-day open shifts before
+	// these listings are read, so the seeded 2026-11-25 shift must be
+	// re-dated to today to stay the live open shift this test means
+	// to assert on (the CSV assertions above already ran).
+	if _, err := s.DB.Exec(`UPDATE Shifts SET ShiftDate=? WHERE ShiftID=1`, Today()); err != nil {
+		t.Fatalf("re-date seeded shift: %v", err)
+	}
 	d, err := s.Dashboard(ctx, admin)
 	if err != nil {
 		t.Fatalf("Dashboard: %v", err)

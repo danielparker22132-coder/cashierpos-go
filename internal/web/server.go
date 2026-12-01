@@ -41,6 +41,10 @@ type ctxKey int
 
 const userKey ctxKey = 1
 
+// customerKey carries the storefront customer user (M6: a separate session
+// namespace from staff — a customer session never populates userKey).
+const customerKey ctxKey = 2
+
 // bellContext is the dot of the shared "bells" partial: the page plus
 // which rendering the caller wants ("link" for the topbar / hub bells
 // row, "nav" for the nav's التنبيهات link).
@@ -49,11 +53,53 @@ type bellContext struct {
 	Variant string
 }
 
+// formatLedgerTime renders a stored date ("2006-01-02") or datetime
+// ("2006-01-02 15:04:05") as "hh:mm | yyyy-MM-dd" with NO seconds
+// (FX-B #3 — the program-wide no-seconds law; same shape as the
+// store's formatHistoryTime). A date-only value renders at midnight
+// ("00:00 | yyyy-MM-dd"). An unparsable or empty value passes through
+// unchanged — the display never invents or drops a date.
+func formatLedgerTime(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04:05", v, time.Local); err == nil {
+		return t.Format("15:04 | 2006-01-02")
+	}
+	if t, err := time.ParseInLocation("2006-01-02", v, time.Local); err == nil {
+		return t.Format("15:04 | 2006-01-02")
+	}
+	return v
+}
+
+// signedQty renders a stocktake difference with an explicit sign:
+// "+5" for a surplus, "-5" for a shortage (FormatQty supplies the "-"),
+// plain "0" for zero — Python stocktake.py:533-536. The template wraps
+// the result in a dir="ltr" span: in an RTL page a bare "+5" flips to
+// "5+" in a centre-aligned cell (Python live defect, 2026-11-30).
+// Returns template.HTML: html/template escapes "+" as &#43; in text, so
+// a plain string return would render "&#43;5" in the source (browsers
+// display it identically, but the e2e pin on literal "+5" would fail
+// and the source is harder to grep). Safe: the value is built only
+// from a number — "+" plus FormatQty's digits/dot/minus, no user input.
+func signedQty(q money.Qty) template.HTML {
+	if q > 0 {
+		return template.HTML("+" + money.FormatQty(q))
+	}
+	return template.HTML(money.FormatQty(q))
+}
+
 // New builds a Server and registers all routes.
 func New(st *store.Store) (*Server, error) {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"egp": func(c money.Cents) string { return money.FormatEGP(c) },
 		"qty": func(q money.Qty) string { return money.FormatQty(q) },
+		// signedQty renders a stocktake difference with an explicit
+		// sign: "+5" surplus, "-5" shortage, plain "0" (M7-3, Python
+		// stocktake.py:533-536: sign = "+" if diff > 0, "0" for zero;
+		// FormatQty already renders the "-" for negatives).
+		"signedQty": signedQty,
 		// approxSaleLine / approxReturn (parity ≈ markers, GAP-REPORT
 		// §C G-2/G-3/G-4; see parity_markers.go): true exactly when
 		// the displayed average unit price does not multiply back to
@@ -109,6 +155,26 @@ func New(st *store.Store) (*Server, error) {
 			}
 			return v
 		},
+		// vendorLedgerKindAr renders a VendorLedgerMove Kind slug in
+		// Arabic on the ledger page (M3-2). Unknown kinds fall through
+		// unchanged — nothing is invented.
+		"vendorLedgerKindAr": func(v string) string {
+			switch v {
+			case "purchase":
+				return "فاتورة شراء"
+			case "payment":
+				return "دفعة مورد"
+			case "payable_add":
+				return "إضافة مستحق"
+			case "payable_settle":
+				return "سداد مستحق"
+			case "payable_cancel":
+				return "إلغاء مستحق"
+			case "adjustment":
+				return "إضافة رصيد"
+			}
+			return v
+		},
 		// dateTimeLocal renders a stored datetime ("2006-01-02
 		// 15:04:05", or a date-only value) as a type="datetime-local"
 		// input value ("2006-01-02T15:04"). The promo form keeps the
@@ -152,6 +218,12 @@ func New(st *store.Store) (*Server, error) {
 			}
 			return v
 		},
+		// ledgerTime renders a stored date or datetime as
+		// "hh:mm | yyyy-MM-dd" with NO seconds (FX-B #3) — used by
+		// the vendor ledger's كشف الحساب moves table and its
+		// payments table, whose dates mix date-only purchase dates
+		// with Now() timestamps. The stored .Date stays raw in Go.
+		"ledgerTime": formatLedgerTime,
 		// bellCtx bundles the page with the bells variant for the
 		// shared "bells" partial: a {{template}} call passes a single
 		// dot, so the variant ("link" | "nav") rides along with the
@@ -218,11 +290,25 @@ func CurrentUser(r *http.Request) *auth.User {
 	return u
 }
 
+// CurrentCustomer returns the logged-in storefront customer for this
+// request (M6), or nil. It is never a staff user.
+func CurrentCustomer(r *http.Request) *auth.User {
+	u, _ := r.Context().Value(customerKey).(*auth.User)
+	return u
+}
+
 func (s *Server) withSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie("cashierpos_session"); err == nil {
 			if u := auth.UserFromSession(s.Store.DB, c.Value); u != nil {
 				r = r.WithContext(context.WithValue(r.Context(), userKey, u))
+			}
+		}
+		// M6: load the customer session into its own context key. A
+		// customer cookie never creates a staff user.
+		if c, err := r.Cookie("cashierpos_customer"); err == nil {
+			if u := auth.CustomerUserFromSession(s.Store.DB, c.Value); u != nil {
+				r = r.WithContext(context.WithValue(r.Context(), customerKey, u))
 			}
 		}
 		next.ServeHTTP(w, r)
@@ -236,6 +322,14 @@ func (s *Server) RequireLogin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := CurrentUser(r)
 		if u == nil {
+			// M6: a logged-in customer presenting only a customer
+			// session is explicitly denied on staff endpoints (403),
+			// not silently redirected to the staff login — a customer
+			// session must never grant staff access.
+			if CurrentCustomer(r) != nil {
+				s.deny(w, r, "غير مسموح — حساب العميل لا يصل إلى صفحات الموظفين")
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "يلزم تسجيل الدخول"})
 				return
@@ -281,6 +375,7 @@ func (s *Server) deny(w http.ResponseWriter, r *http.Request, msg string) {
 type Page struct {
 	Title       string
 	User        *auth.User
+	Customer    *auth.User // M6: logged-in storefront customer (store pages only)
 	Error       string
 	Notice      string
 	Data        any
@@ -307,6 +402,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, p P
 func (s *Server) renderToBuffer(r *http.Request, name string, p Page) ([]byte, error) {
 	u := CurrentUser(r)
 	p.User = u
+	p.Customer = CurrentCustomer(r)
 	if p.StoreName == "" {
 		p.StoreName = s.Store.GetSetting("store_name")
 	}

@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"cashierpos-go/internal/money"
 	"cashierpos-go/internal/rbac"
@@ -48,6 +49,7 @@ func (s *Server) registerCustomersRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /vendors/{id}/delete", s.RequirePerm("manage_vendors", s.vendorDelete))
 	m.HandleFunc("GET /vendors/{id}/ledger", s.RequireLogin(s.vendorLedger))
 	m.HandleFunc("POST /vendors/{id}/pay", s.RequirePerm("pay_vendors", s.vendorPaySubmit))
+	m.HandleFunc("POST /vendors/{id}/add-balance", s.RequirePerm("add_vendor_balance", s.vendorAddBalanceSubmit))
 	m.HandleFunc("GET /purchases/new", s.RequirePerm("receive_purchase", s.purchaseNewForm))
 	m.HandleFunc("POST /purchases/new", s.RequirePerm("receive_purchase", s.purchaseNewSubmit))
 	m.HandleFunc("GET /purchases/{id}", s.RequireLogin(s.purchaseDetail))
@@ -90,6 +92,7 @@ func (s *Server) registerCustomersRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /api/vendors", s.RequireLogin(s.apiVendorsList))
 	m.HandleFunc("POST /api/vendors", s.RequirePerm("create_vendor", s.apiVendorCreate))
 	m.HandleFunc("POST /api/vendors/{id}/pay", s.RequirePerm("pay_vendors", s.apiVendorPay))
+	m.HandleFunc("POST /api/vendors/{id}/add-balance", s.RequirePerm("add_vendor_balance", s.apiVendorAddBalance))
 	m.HandleFunc("POST /api/purchases", s.RequirePerm("receive_purchase", s.apiPurchaseCreate))
 	m.HandleFunc("GET /api/purchases/{id}", s.RequireLogin(s.apiPurchaseGet))
 	m.HandleFunc("GET /api/payables", s.requirePayablesView(s.apiPayablesList))
@@ -260,12 +263,143 @@ func (s *Server) renderVendorsListErr(w http.ResponseWriter, r *http.Request, ms
 			"canViewVendorMoney": canViewVendorMoney(CurrentUser(r).Role)}})
 }
 
-// renderPurchaseFormErr renders vendors_purchase_form.html with an error.
-func (s *Server) renderPurchaseFormErr(w http.ResponseWriter, r *http.Request, msg string) {
+// renderVendorDetailErr renders vendors_detail.html with an error.
+// The detail template derefs .Data.Ledger, so the ledger is loaded
+// here; when it cannot be loaded the list page is the fallback.
+// FX-E #1: a parse error (bad amount) re-renders the DETAIL page
+// too — the user stays on the form they submitted instead of
+// landing on the vendors list with the form gone.
+// FX-F (F4): `form` names the submitted form — "pay" or
+// "add-balance" — and its typed values are passed through (same
+// shape as purchaseFormErrData) so an error re-render keeps them:
+// pay amount/method/notes, add-balance amount/reason. Only the
+// submitted form's keys are set, so the other form keeps its fresh
+// defaults (notably the pay form's BalanceEGP pay-in-full prefill,
+// which must survive when nothing was typed for pay). The list
+// fallback is unchanged: it fires only when the vendor cannot be
+// loaded at all.
+func (s *Server) renderVendorDetailErr(w http.ResponseWriter, r *http.Request, id int64, msg string, form string) {
+	led, lerr := s.Store.VendorLedger(r.Context(), CurrentUser(r), id)
+	if lerr != nil {
+		s.renderVendorsListErr(w, r, msg)
+		return
+	}
+	// FIX-15 R15-M1 / FIX-16 R16-M1: same flags as the service-error
+	// legs — the detail template gates money columns on
+	// canViewProfit and the header balance + pay form on
+	// canViewVendorMoney, and the add-balance form on
+	// canAddVendorBalance.
+	data := map[string]any{"Ledger": led, "BalanceEGP": centsToEGP(led.Vendor.CurrentBalance),
+		"canViewProfit": rbac.Can(CurrentUser(r).Role, rbac.PermViewProfit),
+		"canViewVendorMoney": canViewVendorMoney(CurrentUser(r).Role),
+		"canAddVendorBalance": rbac.Can(CurrentUser(r).Role, rbac.PermAddVendorBalance)}
+	switch form {
+	case "pay":
+		// An empty typed amount is NOT set: the template then falls
+		// back to BalanceEGP (pay-in-full prefill).
+		if v := strings.TrimSpace(r.FormValue("amount")); v != "" {
+			data["PayAmount"] = v
+		}
+		// FX-I (M-B): the submitted purchase_id survives too. Without
+		// it the error re-render reset the dropdown to the general
+		// option, silently retargeting the payment at the oldest
+		// invoice (allocateVendorPaymentTx) AND dropping the
+		// per-invoice remaining cap (which applies only when
+		// purchaseID != 0). Set only when non-empty, so a fresh
+		// render (no key) keeps the browser-default general option.
+		if v := strings.TrimSpace(r.FormValue("purchase_id")); v != "" {
+			data["PayPurchaseID"] = v
+		}
+		data["PayMethod"] = r.FormValue("method")
+		data["PayNotes"] = r.FormValue("notes")
+	case "add-balance":
+		data["AddBalanceAmount"] = strings.TrimSpace(r.FormValue("amount"))
+		data["AddBalanceReason"] = r.FormValue("reason")
+	}
+	_ = s.render(w, r, "vendors_detail.html", Page{Title: "المورد", Error: msg, Data: data})
+}
+
+// purchaseFormDate returns the date value for the purchase form: the
+// submitted purchase_date when it is a real YYYY-MM-DD calendar date,
+// else Today(). An error re-render must not silently reset a chosen
+// past date to today (B-M1/F3): the user fixes only the flagged field
+// and resubmits, so the date they picked has to survive the re-render.
+// Empty or invalid input falls back to today — never a garbage value.
+func purchaseFormDate(r *http.Request) string {
+	raw := strings.TrimSpace(r.FormValue("purchase_date"))
+	if raw == "" {
+		return store.Today()
+	}
+	if parsed, err := time.Parse("2006-01-02", raw); err == nil && parsed.Format("2006-01-02") == raw {
+		return raw
+	}
+	return store.Today()
+}
+
+// purchaseFormLine is one pre-filled row of the purchase form.
+// String fields so an empty row renders with no value= attribute.
+type purchaseFormLine struct {
+	Product   string
+	Qty       string
+	Price     string
+	Batch     string
+	ValidFrom string
+	Expiry    string
+}
+
+// purchaseFormErrData builds the Data map for
+// vendors_purchase_form.html, repopulating EVERYTHING the user
+// submitted (FX-E #3): the selected vendor, due date, product lines
+// (name + qty + price + batch + validity as typed), paid, method and
+// notes. Lines are padded to the form's 5 rows. The purchase date
+// keeps its existing rule via purchaseFormDate. Paid falls back to
+// "0.00" when nothing was typed, matching the fresh form's default.
+func (s *Server) purchaseFormErrData(r *http.Request) map[string]any {
 	vendors, _ := s.Store.ListVendors(r.Context(), CurrentUser(r), "")
 	products, _ := s.Store.ListProducts(r.Context(), CurrentUser(r), false)
+	_ = r.ParseForm()
+	vid, _ := strconv.ParseInt(strings.TrimSpace(r.FormValue("vendor_id")), 10, 64)
+	paid := strings.TrimSpace(r.FormValue("paid"))
+	if paid == "" {
+		paid = "0.00"
+	}
+	names := r.Form["product"]
+	qtys := r.Form["qty"]
+	prices := r.Form["price"]
+	batches := r.Form["batch"]
+	validFroms := r.Form["valid_from"]
+	expiries := r.Form["expiry"]
+	nRows := len(names)
+	for _, n := range []int{len(qtys), len(prices), len(batches), len(validFroms), len(expiries)} {
+		if n > nRows {
+			nRows = n
+		}
+	}
+	at := func(a []string, i int) string {
+		if i < len(a) {
+			return strings.TrimSpace(a[i])
+		}
+		return ""
+	}
+	lines := make([]purchaseFormLine, 0, 5)
+	for i := 0; i < nRows; i++ {
+		lines = append(lines, purchaseFormLine{
+			Product: at(names, i), Qty: at(qtys, i), Price: at(prices, i),
+			Batch: at(batches, i), ValidFrom: at(validFroms, i), Expiry: at(expiries, i)})
+	}
+	for len(lines) < 5 {
+		lines = append(lines, purchaseFormLine{})
+	}
+	return map[string]any{"Vendors": vendors, "Products": products, "Today": purchaseFormDate(r),
+		"VendorID": vid, "DueDate": strings.TrimSpace(r.FormValue("due_date")),
+		"Paid": paid, "Method": r.FormValue("method"), "Notes": r.FormValue("notes"),
+		"Lines": lines}
+}
+
+// renderPurchaseFormErr renders vendors_purchase_form.html with an error.
+func (s *Server) renderPurchaseFormErr(w http.ResponseWriter, r *http.Request, msg string) {
 	_ = s.render(w, r, "vendors_purchase_form.html", Page{Title: "فاتورة شراء جديدة", Error: msg,
-		Data: map[string]any{"Vendors": vendors, "Products": products}})
+		Data: s.purchaseFormErrData(r)})
 }
 
 // renderPayablesListErr renders payables_list.html with an error.
@@ -420,7 +554,7 @@ func apiOK(w http.ResponseWriter, data map[string]any) {
 // --- Customers: HTML ---
 
 func (s *Server) customersList(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListCustomers(r.Context(), CurrentUser(r), r.URL.Query().Get("q"))
+	list, err := s.Store.ListCustomers(r.Context(), CurrentUser(r), r.URL.Query().Get("q"), false)
 	if err != nil {
 		LogErr(r, err)
 		// FIX-12 SW-M04: the template derefs .Data.Q — render with Data.
@@ -682,7 +816,10 @@ func (s *Server) vendorDetail(w http.ResponseWriter, r *http.Request) {
 	_ = s.render(w, r, "vendors_detail.html", Page{Title: "المورد: " + led.Vendor.Name,
 		Notice: noticeFromQuery(r), Data: map[string]any{"Ledger": led, "BalanceEGP": centsToEGP(led.Vendor.CurrentBalance),
 			"canViewProfit": rbac.Can(CurrentUser(r).Role, rbac.PermViewProfit),
-			"canViewVendorMoney": canViewVendorMoney(CurrentUser(r).Role)}})
+			"canViewVendorMoney": canViewVendorMoney(CurrentUser(r).Role),
+			// M3-1: the add-balance form is Admin/Manager only — the
+			// pay form's canViewVendorMoney also covers cashier.
+			"canAddVendorBalance": rbac.Can(CurrentUser(r).Role, rbac.PermAddVendorBalance)}})
 }
 
 func (s *Server) vendorEditForm(w http.ResponseWriter, r *http.Request) {
@@ -774,7 +911,7 @@ func (s *Server) vendorPaySubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	amount, err := formMoney(r, "amount")
 	if err != nil {
-		s.renderVendorsListErr(w, r, htmlStoreErrMsg(err))
+		s.renderVendorDetailErr(w, r, id, htmlStoreErrMsg(err), "pay")
 		return
 	}
 	var purchaseID int64
@@ -783,25 +920,36 @@ func (s *Server) vendorPaySubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = s.Store.PayVendor(r.Context(), u, id, purchaseID, amount, r.FormValue("method"), r.FormValue("notes"))
 	if err != nil {
-		// FIX-12 SW-M04: the detail template derefs .Data.Ledger —
-		// a nil ledger would 500 instead of showing the message.
-		led, lerr := s.Store.VendorLedger(r.Context(), CurrentUser(r), id)
-		if lerr != nil {
-			s.renderVendorsListErr(w, r, htmlStoreErrMsg(err))
-			return
-		}
-		// FIX-15 R15-M1: the detail template gates the per-purchase
-		// money columns on canViewProfit — pass it on this error
-		// re-render too, or the flag is absent (falsy) and an admin
-		// re-render would hide totals it should show. FIX-16 R16-M1:
-		// same for canViewVendorMoney (header balance + pay form).
-		_ = s.render(w, r, "vendors_detail.html", Page{Title: "المورد", Error: htmlStoreErrMsg(err),
-			Data: map[string]any{"Ledger": led, "BalanceEGP": centsToEGP(led.Vendor.CurrentBalance),
-				"canViewProfit": rbac.Can(CurrentUser(r).Role, rbac.PermViewProfit),
-				"canViewVendorMoney": canViewVendorMoney(CurrentUser(r).Role)}})
+		s.renderVendorDetailErr(w, r, id, htmlStoreErrMsg(err), "pay")
 		return
 	}
 	s.redirectWithNotice(w, r, "/vendors/"+strconv.FormatInt(id, 10), "تم تسجيل سداد المورد")
+}
+
+// vendorAddBalanceSubmit handles POST /vendors/{id}/add-balance (M3-1):
+// the HTML "إضافة رصيد" form next to "سداد مورد" on the vendor page.
+// The amount parses with the exact-decimal rule ("100.250" is exactly
+// 100.25); the service re-checks permission, amount, cap, reason and
+// vendor before any write.
+func (s *Server) vendorAddBalanceSubmit(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	id, err := pathID(r, "id")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	amount, err := formMoneyExact(r, "amount")
+	if err != nil {
+		s.renderVendorDetailErr(w, r, id, htmlStoreErrMsg(err), "add-balance")
+		return
+	}
+	res, err := s.Store.AddVendorBalance(r.Context(), u, id, amount, r.FormValue("reason"))
+	if err != nil {
+		s.renderVendorDetailErr(w, r, id, htmlStoreErrMsg(err), "add-balance")
+		return
+	}
+	s.redirectWithNotice(w, r, "/vendors/"+strconv.FormatInt(id, 10),
+		"تمت إضافة رصيد للمورد "+res.VendorName+": "+money.FormatEGP(res.Amount)+" — الرصيد الجديد: "+money.FormatEGP(res.BalanceAfter))
 }
 
 func (s *Server) purchaseNewForm(w http.ResponseWriter, r *http.Request) {
@@ -809,7 +957,7 @@ func (s *Server) purchaseNewForm(w http.ResponseWriter, r *http.Request) {
 	vendors, _ := s.Store.ListVendors(r.Context(), CurrentUser(r), "")
 	products, _ := s.Store.ListProducts(r.Context(), u, false)
 	_ = s.render(w, r, "vendors_purchase_form.html", Page{Title: "فاتورة شراء جديدة",
-		Data: map[string]any{"Vendors": vendors, "Products": products}})
+		Data: map[string]any{"Vendors": vendors, "Products": products, "Today": store.Today(), "Paid": "0.00"}})
 }
 
 func (s *Server) purchaseNewSubmit(w http.ResponseWriter, r *http.Request) {
@@ -905,13 +1053,11 @@ func (s *Server) purchaseNewSubmit(w http.ResponseWriter, r *http.Request) {
 	pid, invNo, err := s.Store.CreatePurchase(r.Context(), u, store.PurchaseInput{
 		VendorID: vid, Lines: lines, Paid: paid,
 		PaymentMethod: r.FormValue("method"), DueDate: strings.TrimSpace(r.FormValue("due_date")),
-		Notes: r.FormValue("notes"),
+		Notes: r.FormValue("notes"), PurchaseDate: strings.TrimSpace(r.FormValue("purchase_date")),
 	})
 	if err != nil {
-		vendors, _ := s.Store.ListVendors(r.Context(), CurrentUser(r), "")
-		products, _ := s.Store.ListProducts(r.Context(), u, false)
 		_ = s.render(w, r, "vendors_purchase_form.html", Page{Title: "فاتورة شراء جديدة", Error: htmlStoreErrMsg(err),
-			Data: map[string]any{"Vendors": vendors, "Products": products}})
+			Data: s.purchaseFormErrData(r)})
 		return
 	}
 	s.redirectWithNotice(w, r, "/purchases/"+strconv.FormatInt(pid, 10), "تم حفظ فاتورة الشراء "+invNo)
@@ -1239,7 +1385,10 @@ func (s *Server) transferRejectSubmit(w http.ResponseWriter, r *http.Request) {
 // --- JSON API ---
 
 func (s *Server) apiCustomersList(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListCustomers(r.Context(), CurrentUser(r), r.URL.Query().Get("q"))
+	// M7-4: the generic JSON API keeps the cash customer (Python
+	// list_customers default include_cash_customer=True); only the
+	// management HTML list hides it.
+	list, err := s.Store.ListCustomers(r.Context(), CurrentUser(r), r.URL.Query().Get("q"), true)
 	if err != nil {
 		// FIX-12 SW-M12: a service-layer permission denial is a 403,
 		// not a 500 — the denial works, only the status was wrong.
@@ -1467,11 +1616,75 @@ func (s *Server) apiVendorPay(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, map[string]any{"balance_after_cents": int64(after)})
 }
 
+// apiVendorAddBalance handles POST /api/vendors/{id}/add-balance (M3-1).
+// The "amount" string parses with the exact-decimal rule
+// ("100.250" is exactly 100.25); "amount_cents" (int64) wins,
+// mirroring apiAmount.
+func (s *Server) apiVendorAddBalance(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r, "id")
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, errString("معرّف غير صحيح"))
+		return
+	}
+	body, err := readJSONBody(r)
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var amount money.Cents
+	if v, ok := body["amount_cents"]; ok {
+		n, ok := v.(float64)
+		if !ok {
+			apiErr(w, http.StatusBadRequest, errString("مبلغ غير صحيح"))
+			return
+		}
+		c, cerr := money.CentsFromFloat(n)
+		if cerr != nil {
+			apiErr(w, http.StatusBadRequest, cerr)
+			return
+		}
+		amount = c
+	} else if v, ok := body["amount"]; ok {
+		str, ok := v.(string)
+		if !ok {
+			apiErr(w, http.StatusBadRequest, errString("مبلغ غير صحيح"))
+			return
+		}
+		c, cerr := money.ParseMoneyExact(str)
+		if cerr != nil {
+			apiErr(w, http.StatusBadRequest, cerr)
+			return
+		}
+		amount = c
+	} else {
+		apiErr(w, http.StatusBadRequest, errMissingAmount)
+		return
+	}
+	res, err := s.Store.AddVendorBalance(r.Context(), CurrentUser(r), id, amount, strVal(body, "reason"))
+	if err != nil {
+		apiErrForStore(w, r, err, http.StatusNotFound)
+		return
+	}
+	apiOK(w, map[string]any{"adjustment_id": res.AdjustmentID, "balance_after_cents": int64(res.BalanceAfter)})
+}
+
 func (s *Server) apiPurchaseCreate(w http.ResponseWriter, r *http.Request) {
 	body, err := readJSONBody(r)
 	if err != nil {
 		apiErr(w, http.StatusBadRequest, err)
 		return
+	}
+	// F5 (M1 re-review fix1): a non-string purchase_date must be
+	// refused, not silently dropped to today by strVal (which returns
+	// "" for any non-string, and "" means today). A JSON number such as
+	// 20260615 used to save a 200 with the wrong date. The other
+	// strVal fields keep their existing behaviour (pre-existing
+	// silent-drop class, out of scope here).
+	if v, ok := body["purchase_date"]; ok {
+		if _, ok := v.(string); !ok {
+			apiErr(w, http.StatusBadRequest, errString("تاريخ فاتورة الشراء يجب أن يكون نصاً بالصيغة YYYY-MM-DD"))
+			return
+		}
 	}
 	// FIX-17 SW2-M03: a numeric "paid" was silently dropped to 0 by
 	// strVal (same hole as credit_limit). Parse it with
@@ -1543,6 +1756,7 @@ func (s *Server) apiPurchaseCreate(w http.ResponseWriter, r *http.Request) {
 	pid, invNo, err := s.Store.CreatePurchase(r.Context(), CurrentUser(r), store.PurchaseInput{
 		VendorID: intVal(body, "vendor_id"), Lines: lines, Paid: paid,
 		PaymentMethod: strVal(body, "method"), DueDate: strVal(body, "due_date"), Notes: strVal(body, "notes"),
+		PurchaseDate: strVal(body, "purchase_date"),
 	})
 	if err != nil {
 		apiErrForStore(w, r, err, http.StatusNotFound)

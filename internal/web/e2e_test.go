@@ -1277,7 +1277,7 @@ func TestE2E_HTMLPages(t *testing.T) {
 		{"/customers", cash, "cashier", ""}, // cashier holds manage_customers (§15)
 		{"/vendors", cash, "cashier", ""},
 		{"/shifts", cash, "cashier", ""},
-		{"/returns", sup, "supervisor", ""}, // cashier does NOT hold do_return
+		{"/returns", cash, "cashier", "المرتجعات"}, // M2-1 (jony ruling 2026-11-30): cashier HOLDS do_return
 		{"/expenses", cash, "cashier", ""},
 		{"/promotions", cash, "cashier", "العروض"},
 		{"/stocktake", cash, "cashier", "الجرد"},
@@ -1305,7 +1305,9 @@ func TestE2E_HTMLPages(t *testing.T) {
 	}
 
 	// Pages the cashier must NOT open (403, documented behaviour).
-	denied := []string{"/reports", "/audit", "/users", "/settings", "/dailyclose", "/returns"}
+	// M2-1: /returns is NOT here anymore — the cashier holds
+	// do_return (jony ruling 2026-11-30).
+	denied := []string{"/reports", "/audit", "/users", "/settings", "/dailyclose"}
 	for _, p := range denied {
 		t.Run(fmt.Sprintf("cashier denied %s", p), func(t *testing.T) {
 			code, body := e.get(cash, p)

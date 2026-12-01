@@ -16,6 +16,7 @@ import (
 )
 
 // User is a logged-in user (role as stored; use rbac.EffectiveRole for checks).
+// Phone/CustomerID are the M6 Users columns ("" / 0 when unset).
 type User struct {
 	ID                 int64
 	UserName           string
@@ -23,6 +24,8 @@ type User struct {
 	Role               string
 	IsActive           bool
 	MustChangePassword bool
+	Phone              string
+	CustomerID         int64
 }
 
 var (
@@ -65,6 +68,9 @@ func VerifyPassword(stored, password string) (ok bool, needsUpgrade bool) {
 
 // Authenticate verifies username/password against the Users table. On a
 // legacy-hash success it upgrades the stored hash to SHA-256.
+// M6-1 (Python app/auth.py:397 authenticate): the identifier may be a
+// username OR a phone number — the username is tried first, then a
+// normalised phone lookup (Users.Phone).
 func Authenticate(db *sql.DB, username, password string) (*User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
@@ -80,11 +86,41 @@ func Authenticate(db *sql.DB, username, password string) (*User, error) {
 		FROM Users WHERE UserName=?`, username).
 		Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &stored, &isActive, &mustChange)
 	if err == sql.ErrNoRows {
-		return nil, ErrBadCredentials
+		// No such username — try a normalised phone lookup (M6-1,
+		// Python app/auth.py:397 authenticate: username first, then
+		// a normalised phone lookup on Users.Phone). A wrong phone
+		// fails exactly like a wrong username (generic
+		// ErrBadCredentials, no user enumeration). Collision: Python
+		// takes fetchone() of the phone lookup; Go takes the
+		// lowest-UserID ACTIVE row for that phone. Active duplicates
+		// cannot exist (create/update enforce unique-among-active),
+		// so the two agree whenever the invariant holds; an inactive
+		// row never shadows an active one here.
+		phone, nerr := NormalizePhone(username)
+		if nerr != nil {
+			return nil, ErrBadCredentials
+		}
+		var pu User
+		var pstored string
+		var pisActive, pmustChange int
+		err = db.QueryRow(`SELECT UserID,UserName,FullName,Role,Password,IsActive,MustChangePassword
+			FROM Users WHERE Phone=? AND IsActive=1 ORDER BY UserID LIMIT 1`, phone).
+			Scan(&pu.ID, &pu.UserName, &pu.FullName, &pu.Role, &pstored, &pisActive, &pmustChange)
+		if err != nil {
+			return nil, ErrBadCredentials
+		}
+		return checkPassword(db, &pu, pstored, pisActive, pmustChange, password)
 	}
 	if err != nil {
 		return nil, err
 	}
+	return checkPassword(db, &u, stored, isActive, mustChange, password)
+}
+
+// checkPassword is the shared tail of Authenticate/AuthenticateByPhone
+// (Python _login_row): verify the password, then the active check, then
+// upgrade a legacy hash to SHA-256 on success.
+func checkPassword(db *sql.DB, u *User, stored string, isActive, mustChange int, password string) (*User, error) {
 	ok, upgrade := VerifyPassword(stored, password)
 	if !ok {
 		return nil, ErrBadCredentials
@@ -97,7 +133,39 @@ func Authenticate(db *sql.DB, username, password string) (*User, error) {
 	if upgrade {
 		_, _ = db.Exec(`UPDATE Users SET Password=? WHERE UserID=?`, HashPassword(password), u.ID)
 	}
-	return &u, nil
+	return u, nil
+}
+
+// AuthenticateByPhone logs in by phone number only (Python
+// app/auth.py:423 authenticate_by_phone). An empty phone/password raises
+// the Python messages; a malformed phone raises ErrInvalidPhone (Python's
+// ValueError from normalize_phone). Any other failure is generic.
+func AuthenticateByPhone(db *sql.DB, phone, password string) (*User, error) {
+	if phone == "" || strings.TrimSpace(phone) == "" {
+		return nil, errors.New("برجاء إدخال رقم الهاتف")
+	}
+	if password == "" {
+		return nil, errors.New("برجاء إدخال كلمة المرور")
+	}
+	normalized, err := NormalizePhone(strings.TrimSpace(phone))
+	if err != nil {
+		return nil, err
+	}
+	var u User
+	var stored string
+	var isActive, mustChange int
+	var custID sql.NullInt64
+	err = db.QueryRow(`SELECT UserID,UserName,FullName,Role,Password,IsActive,MustChangePassword,CustomerID
+		FROM Users WHERE Phone=? AND IsActive=1 ORDER BY UserID LIMIT 1`, normalized).
+		Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &stored, &isActive, &mustChange, &custID)
+	if err != nil {
+		return nil, ErrBadCredentials
+	}
+	u.Phone = normalized
+	if custID.Valid {
+		u.CustomerID = custID.Int64
+	}
+	return checkPassword(db, &u, stored, isActive, mustChange, password)
 }
 
 // ChangePassword sets a new password (SHA-256) for a user.

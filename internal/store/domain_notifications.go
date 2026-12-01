@@ -95,10 +95,14 @@ const (
 	SendStatusSkippedDuplicate = "skipped_duplicate"
 )
 
-// validRole reports whether role is one of the five known roles.
+// validRole reports whether role is one of the known roles. M6: "customer"
+// (the storefront account role, Python "User") is a valid Users.Role so
+// admins can create customer accounts — but it is NOT a staff role: it
+// appears in NO rbac permission matrix, so rbac.Can("customer", …) is
+// false for every permission and staff gates refuse it.
 func validRole(role string) bool {
 	switch role {
-	case rbac.RoleAdmin, rbac.RoleManager, rbac.RoleCashier, rbac.RoleSupervisor, rbac.RoleWarehouse:
+	case rbac.RoleAdmin, rbac.RoleManager, rbac.RoleCashier, rbac.RoleSupervisor, rbac.RoleWarehouse, auth.RoleCustomer:
 		return true
 	}
 	return false

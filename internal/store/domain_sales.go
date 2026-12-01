@@ -289,6 +289,12 @@ func (s *Store) prepareSaleLines(ctx context.Context, user *auth.User, in Create
 	var lines []*preparedLine
 	for _, k := range order {
 		ln := merged[k]
+		// M1-5: the cap is per MERGED line, not per addition — two
+		// additions of 60000 each merge into one 120000 line, which
+		// the per-addition check above cannot see.
+		if ln.qty > money.MaxQty {
+			return nil, nil, errors.New("الكمية تتجاوز الحد الأقصى المسموح (100000)")
+		}
 		if ln.multiPrice {
 			avg, aerr := avgUnitPrice(ln.lineGross, ln.qty)
 			if aerr != nil {
@@ -719,7 +725,8 @@ func (s *Store) CreateInvoice(ctx context.Context, user *auth.User, in CreateInv
 		min       money.Qty
 	}
 	var crossings []lowStockCrossing
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	// M1-2: BEGIN IMMEDIATE — a sale is a money mutation.
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		shift, err := OpenShiftID(tx, user.ID)
 		if err != nil {
 			return err
@@ -982,7 +989,11 @@ func (s *Store) CreateInvoice(ctx context.Context, user *auth.User, in CreateInv
 // ProcessReturn posts every paid-out refund as a negative Payments row
 // (domain_returns.go:353 paidOut = TotalRefund − debtReduction; :460-466
 // Amount = −paidOut, in the return's payment method), and the
-// debt-absorbed part of a return never touches Payments at all. Summing
+// debt-absorbed part of a return never touches Payments at all —
+// EXCEPT for the M2-2 debt-offset TRACE rows (Notes =
+// ReturnDebtOffsetNotes, one positive row per allocation): those are
+// not money received, so they are excluded here, or the cancel
+// preview would over-refund by the absorbed amount. Summing
 // Payments therefore already nets every return — subtracting
 // Returns.TotalRefund a second time under-refunded the customer (sell
 // 8000, return 2000 cash, cancel previewed 4000 instead of 6000), and
@@ -994,7 +1005,7 @@ func (s *Store) CreateInvoice(ctx context.Context, user *auth.User, in CreateInv
 // off-drawer), and a cash return on a non-cash sale drives cashNet below
 // totalNet (cap at the cash actually held).
 func (s *Store) CancelCashRefundPreview(ctx context.Context, invoiceID int64) (money.Cents, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT Amount,PaymentMethod FROM Payments WHERE InvoiceID=?`, invoiceID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT Amount,PaymentMethod FROM Payments WHERE InvoiceID=? AND COALESCE(Notes,'') <> ?`, invoiceID, ReturnDebtOffsetNotes)
 	if err != nil {
 		return 0, err
 	}
@@ -1006,14 +1017,33 @@ func (s *Store) CancelCashRefundPreview(ctx context.Context, invoiceID int64) (m
 		if err := rows.Scan(&amt, &method); err != nil {
 			return 0, err
 		}
-		totalNet += amt
+		// FX-D #3: checked — two absurd stored rows must refuse
+		// with ErrOverflow instead of wrapping to a 0 refund.
+		var err error
+		totalNet, err = money.AddChecked(totalNet, amt)
+		if err != nil {
+			return 0, err
+		}
 		if m, _ := NormalizePaymentMethod(method); m == "Cash" {
-			cashNet += amt
+			cashNet, err = money.AddChecked(cashNet, amt)
+			if err != nil {
+				return 0, err
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
+	return capCancelCashRefund(cashNet, totalNet), nil
+}
+
+// capCancelCashRefund caps the cancel cash refund at the net collected
+// (shared by CancelCashRefundPreview and its tx-scoped variant): the
+// min() still matters when the return method differs from the sale
+// method — a non-cash return leaves cashNet above totalNet (cap at
+// totalNet), and a cash return on a non-cash sale drives cashNet below
+// totalNet (cap at the cash actually held). Never negative.
+func capCancelCashRefund(cashNet, totalNet money.Cents) money.Cents {
 	refund := cashNet
 	if totalNet < refund {
 		refund = totalNet
@@ -1021,13 +1051,87 @@ func (s *Store) CancelCashRefundPreview(ctx context.Context, invoiceID int64) (m
 	if refund < 0 {
 		refund = 0
 	}
-	return refund, nil
+	return refund
+}
+
+// cancelCashRefundPreviewTx is the tx-scoped CancelCashRefundPreview
+// (R2-F1): the same net-cash computation read through tx, so a cancel
+// racing a return re-reads the return's committed Payments rows.
+func cancelCashRefundPreviewTx(tx *sql.Tx, invoiceID int64) (money.Cents, error) {
+	rows, err := tx.Query(`SELECT Amount,PaymentMethod FROM Payments WHERE InvoiceID=? AND COALESCE(Notes,'') <> ?`, invoiceID, ReturnDebtOffsetNotes)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var cashNet, totalNet money.Cents
+	for rows.Next() {
+		var amt money.Cents
+		var method string
+		if err := rows.Scan(&amt, &method); err != nil {
+			return 0, err
+		}
+		// FX-D #3: checked, like the non-tx variant above.
+		var err error
+		totalNet, err = money.AddChecked(totalNet, amt)
+		if err != nil {
+			return 0, err
+		}
+		if m, _ := NormalizePaymentMethod(method); m == "Cash" {
+			cashNet, err = money.AddChecked(cashNet, amt)
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return capCancelCashRefund(cashNet, totalNet), nil
+}
+
+// getInvoiceBxgyTx is the tx-scoped GetInvoiceBxgy (R2-F1): the granted
+// buy_x_get_y per product on one invoice, read through tx. It lives
+// here (not in domain_promos.go) so the cancel's in-tx read needs no
+// file outside the lane's allowed set. InvoiceOffers is written once
+// at sale time and never updated, but the cancel still reads it inside
+// its TxImmediate so every input comes from one serialized snapshot.
+func getInvoiceBxgyTx(tx *sql.Tx, invoiceID int64) (map[int64]BxgyInfo, error) {
+	rows, err := tx.Query(`SELECT OfferID,OfferName,SavedAmount,ProductID,BuyQty,FreeQty
+		FROM InvoiceOffers WHERE InvoiceID=? ORDER BY rowid`, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]BxgyInfo{}
+	for rows.Next() {
+		var a AppliedOffer
+		var pid, buyQty, freeQty sql.NullInt64
+		if err := rows.Scan(&a.OfferID, &a.Name, &a.Saved, &pid, &buyQty, &freeQty); err != nil {
+			return nil, err
+		}
+		a.ProductID = pid.Int64
+		a.BuyQty = money.Qty(buyQty.Int64)
+		a.FreeQty = money.Qty(freeQty.Int64)
+		if a.ProductID <= 0 || a.FreeQty <= 0 || a.BuyQty <= 0 {
+			continue
+		}
+		prev, ok := out[a.ProductID]
+		if !ok || a.FreeQty > prev.FreeQty {
+			out[a.ProductID] = BxgyInfo{OfferID: a.OfferID, Name: a.Name, FreeQty: a.FreeQty, BuyX: a.BuyQty}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // CancelInvoice soft-cancels an invoice (Admin/Manager only, reason
 // required): stock is restored (sold minus already returned, plus the
 // free units still earned on the kept qty), the debt is reversed, and
 // the net cash collected is refunded as one CashBox 'out' movement.
+// R2-F1: every input is re-read inside a TxImmediate (BEGIN
+// IMMEDIATE) — the pre-tx read is only an existence/canceled hint.
 // Returns the cash refund posted (0 when nothing was collected in cash).
 func (s *Store) CancelInvoice(ctx context.Context, user *auth.User, invoiceID int64, reason string) (money.Cents, error) {
 	if err := rbac.Require(user.Role, rbac.PermCancelInvoice); err != nil {
@@ -1037,34 +1141,22 @@ func (s *Store) CancelInvoice(ctx context.Context, user *auth.User, invoiceID in
 	if reason == "" {
 		return 0, errors.New("يجب إدخال سبب الإلغاء")
 	}
-	var inv InvoiceSummary
-	var custName string
-	err := s.DB.QueryRow(`SELECT i.InvoiceID,i.InvoiceNumber,i.CustomerID,COALESCE(c.CustomerName,''),
-		i.SaleType,i.TotalAmount,i.Discount,i.PromoDiscount,i.NetAmount,i.PaidAmount,
-		i.RemainingAmount,i.PaymentMethod,i.UserName,i.InvoiceDate,i.IsCanceled
-		FROM Invoices i LEFT JOIN Customers c ON c.CustomerID=i.CustomerID WHERE i.InvoiceID=?`,
-		invoiceID).Scan(&inv.ID, &inv.Number, &inv.CustomerID, &custName, &inv.SaleType,
-		&inv.Total, &inv.Discount, &inv.PromoDiscount, &inv.Net, &inv.Paid,
-		&inv.Remaining, &inv.PaymentMethod, &inv.UserName, &inv.Date, &inv.IsCanceled)
+	// R2-F1: the pre-tx read is only a hint (FIX-1 M6 pattern) — the
+	// invoice must exist and be un-canceled to bother starting, but
+	// every value the cancel ACTS on is re-derived inside the
+	// TxImmediate below, which is authoritative. A concurrent
+	// ProcessReturn landing between this read and the tx must not
+	// leave the cancel working from stale inputs.
+	var hintCanceled bool
+	err := s.DB.QueryRow(`SELECT IsCanceled FROM Invoices WHERE InvoiceID=?`, invoiceID).Scan(&hintCanceled)
 	if err == sql.ErrNoRows {
 		return 0, errors.New("الفاتورة غير موجودة")
 	}
 	if err != nil {
 		return 0, err
 	}
-	if inv.IsCanceled {
+	if hintCanceled {
 		return 0, errors.New("هذه الفاتورة ملغاة مسبقاً")
-	}
-	cashRefund, err := s.CancelCashRefundPreview(ctx, invoiceID)
-	if err != nil {
-		return 0, err
-	}
-	var paidCollected money.Cents
-	_ = s.DB.QueryRow(`SELECT COALESCE(SUM(Amount),0) FROM Payments WHERE InvoiceID=?`, invoiceID).Scan(&paidCollected)
-	// Sold / already-returned per product.
-	detailRows, err := s.DB.Query(`SELECT ProductID,ProductName,Quantity,BuyPrice,UnitPrice,TotalPrice FROM InvoiceDetails WHERE InvoiceID=? ORDER BY DetailID`, invoiceID)
-	if err != nil {
-		return 0, err
 	}
 	type det struct {
 		pid       int64
@@ -1074,105 +1166,171 @@ func (s *Store) CancelInvoice(ctx context.Context, user *auth.User, invoiceID in
 		unitPrice money.Cents
 		total     money.Cents
 	}
-	var dets []det
-	soldPerProduct := map[int64]money.Qty{}
-	for detailRows.Next() {
-		var d det
-		if err := detailRows.Scan(&d.pid, &d.name, &d.qty, &d.buy, &d.unitPrice, &d.total); err != nil {
-			detailRows.Close()
-			return 0, err
-		}
-		dets = append(dets, d)
-		// R21-C-F1/F2: checked — a stored absurd detail qty must
-		// refuse the cancel instead of wrapping the sold total.
-		sold, aerr := money.AddQtyChecked(soldPerProduct[d.pid], d.qty)
-		if aerr != nil {
-			detailRows.Close()
-			return 0, aerr
-		}
-		soldPerProduct[d.pid] = sold
-	}
-	detailRows.Close()
-	returnedPerProduct := map[int64]money.Qty{}
-	retRows, err := s.DB.Query(`SELECT ProductID,COALESCE(SUM(Quantity),0) FROM Returns WHERE InvoiceID=? GROUP BY ProductID`, invoiceID)
-	if err != nil {
-		return 0, err
-	}
-	for retRows.Next() {
-		var pid int64
-		var q money.Qty
-		if err := retRows.Scan(&pid, &q); err != nil {
-			retRows.Close()
-			return 0, err
-		}
-		returnedPerProduct[pid] = q
-	}
-	retRows.Close()
-	// Free units still earned on the kept paid qty (R-P9).
-	bxgy, err := s.GetInvoiceBxgy(ctx, invoiceID)
-	if err != nil {
-		return 0, err
-	}
-	freeRestore := map[int64]money.Qty{}
-	for pid, info := range bxgy {
-		kept := soldPerProduct[pid] - returnedPerProduct[pid]
-		if kept < 0 {
-			kept = 0
-		}
-		// R20-B-F2b: checked — a stored absurd X/Y must refuse the
-		// cancellation instead of restoring a wrapped free qty.
-		earned, eerr := EarnedFreeUnitsChecked(kept, info.BuyX, info.FreeQty)
-		if eerr != nil {
-			return 0, eerr
-		}
-		if earned > 0 {
-			freeRestore[pid] = earned
-		}
-	}
-	restorePerProduct := map[int64]money.Qty{}
-	for pid, sold := range soldPerProduct {
-		restore := sold - returnedPerProduct[pid]
-		if restore < 0 {
-			restore = 0
-		}
-		// R21-C-F1/F2: checked — the earned grant can fit int64
-		// (EarnedFreeUnitsChecked only refuses a grant that does
-		// not fit) yet sit so close to MaxInt64 that restore +
-		// grant wraps: 2000 + 9223372036854775000 wrapped to
-		// -9223372036854774616 and drove stock negative. Refuse
-		// the cancel instead of restoring a wrapped quantity.
-		total, aerr := money.AddQtyChecked(restore, freeRestore[pid])
-		if aerr != nil {
-			return 0, aerr
-		}
-		restorePerProduct[pid] = total
-	}
-	// Refund shift: the invoice's own shift when still open, else the
-	// caller's open shift today; refused when no shift is open at all.
-	var refundShiftID int64
-	var invShiftID int64
-	_ = s.DB.QueryRow(`SELECT ShiftID FROM Invoices WHERE InvoiceID=?`, invoiceID).Scan(&invShiftID)
-	if cashRefund > 0 {
-		var id int64
-		err := s.DB.QueryRow(`SELECT ShiftID FROM Shifts WHERE ShiftID=? AND IsOpen=1`, invShiftID).Scan(&id)
+	var refundOut money.Cents
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
+		// R2-F1: authoritative in-tx re-read — every input is derived
+		// here, inside the BEGIN IMMEDIATE, so a concurrent
+		// ProcessReturn that committed first is visible (its Returns
+		// rows shrink the restore, its Payments rows shrink the cash
+		// refund) and a concurrent cancel is refused by the IsCanceled
+		// re-check below plus the F4 guarded UPDATE.
+		var inv InvoiceSummary
+		var custName string
+		err := tx.QueryRow(`SELECT i.InvoiceID,i.InvoiceNumber,i.CustomerID,COALESCE(c.CustomerName,''),
+			i.SaleType,i.TotalAmount,i.Discount,i.PromoDiscount,i.NetAmount,i.PaidAmount,
+			i.RemainingAmount,i.PaymentMethod,i.UserName,i.InvoiceDate,i.IsCanceled
+			FROM Invoices i LEFT JOIN Customers c ON c.CustomerID=i.CustomerID WHERE i.InvoiceID=?`,
+			invoiceID).Scan(&inv.ID, &inv.Number, &inv.CustomerID, &custName, &inv.SaleType,
+			&inv.Total, &inv.Discount, &inv.PromoDiscount, &inv.Net, &inv.Paid,
+			&inv.Remaining, &inv.PaymentMethod, &inv.UserName, &inv.Date, &inv.IsCanceled)
 		if err == sql.ErrNoRows {
-			err = s.DB.QueryRow(`SELECT ShiftID FROM Shifts WHERE UserID=? AND ShiftDate=? AND IsOpen=1 ORDER BY ShiftID DESC LIMIT 1`,
-				user.ID, Today()).Scan(&id)
+			return errors.New("الفاتورة غير موجودة")
 		}
 		if err != nil {
-			return 0, errors.New("لا يمكن رد المبلغ النقدي بدون شيفت مفتوح — افتح شيفت أولًا")
+			return err
 		}
-		refundShiftID = id
-	}
-	now := Now()
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+		if inv.IsCanceled {
+			return errors.New("هذه الفاتورة ملغاة مسبقاً")
+		}
+		cashRefund, err := cancelCashRefundPreviewTx(tx, invoiceID)
+		if err != nil {
+			return err
+		}
+		var paidCollected money.Cents
+		// M2-2: the debt-offset TRACE rows are not money collected, so
+		// they are excluded here (audit text only — but it would have
+		// claimed a non-cash collection that never happened).
+		// FX-D #4: wrap the SUM scan with sumScanErr so an integer
+		// overflow surfaces as clean Arabic ErrOverflow, never the
+		// raw driver string ("SQL logic error: integer overflow").
+		if err := sumScanErr(tx.QueryRow(`SELECT COALESCE(SUM(Amount),0) FROM Payments WHERE InvoiceID=? AND COALESCE(Notes,'') <> ?`, invoiceID, ReturnDebtOffsetNotes).Scan(&paidCollected)); err != nil {
+			return err
+		}
+		// Sold / already-returned per product.
+		detailRows, err := tx.Query(`SELECT ProductID,ProductName,Quantity,BuyPrice,UnitPrice,TotalPrice FROM InvoiceDetails WHERE InvoiceID=? ORDER BY DetailID`, invoiceID)
+		if err != nil {
+			return err
+		}
+		var dets []det
+		soldPerProduct := map[int64]money.Qty{}
+		for detailRows.Next() {
+			var d det
+			if err := detailRows.Scan(&d.pid, &d.name, &d.qty, &d.buy, &d.unitPrice, &d.total); err != nil {
+				detailRows.Close()
+				return err
+			}
+			dets = append(dets, d)
+			// R21-C-F1/F2: checked — a stored absurd detail qty must
+			// refuse the cancel instead of wrapping the sold total.
+			sold, aerr := money.AddQtyChecked(soldPerProduct[d.pid], d.qty)
+			if aerr != nil {
+				detailRows.Close()
+				return aerr
+			}
+			soldPerProduct[d.pid] = sold
+		}
+		detailRows.Close()
+		returnedPerProduct := map[int64]money.Qty{}
+		retRows, err := tx.Query(`SELECT ProductID,COALESCE(SUM(Quantity),0) FROM Returns WHERE InvoiceID=? GROUP BY ProductID`, invoiceID)
+		// FX-H (L-A): wrap with sumScanErr — under modernc the
+		// SUM overflow surfaces at Query time, not at Scan (probe
+		// verified), so the Query error is the operative wrap; the
+		// Scan wrap below covers drivers that report it there.
+		if err := sumScanErr(err); err != nil {
+			return err
+		}
+		for retRows.Next() {
+			var pid int64
+			var q money.Qty
+			// FX-H (L-A): wrap the SUM scan with sumScanErr, as
+			// the sibling paidCollected does (FX-D #4) — an integer
+			// overflow must surface as clean Arabic ErrOverflow,
+			// never the raw driver string.
+			if err := sumScanErr(retRows.Scan(&pid, &q)); err != nil {
+				retRows.Close()
+				return err
+			}
+			returnedPerProduct[pid] = q
+		}
+		retRows.Close()
+		// Free units still earned on the kept paid qty (R-P9).
+		bxgy, err := getInvoiceBxgyTx(tx, invoiceID)
+		if err != nil {
+			return err
+		}
+		freeRestore := map[int64]money.Qty{}
+		for pid, info := range bxgy {
+			kept := soldPerProduct[pid] - returnedPerProduct[pid]
+			if kept < 0 {
+				kept = 0
+			}
+			// R20-B-F2b: checked — a stored absurd X/Y must refuse the
+			// cancellation instead of restoring a wrapped free qty.
+			earned, eerr := EarnedFreeUnitsChecked(kept, info.BuyX, info.FreeQty)
+			if eerr != nil {
+				return eerr
+			}
+			if earned > 0 {
+				freeRestore[pid] = earned
+			}
+		}
+		restorePerProduct := map[int64]money.Qty{}
+		for pid, sold := range soldPerProduct {
+			restore := sold - returnedPerProduct[pid]
+			if restore < 0 {
+				restore = 0
+			}
+			// R21-C-F1/F2: checked — the earned grant can fit int64
+			// (EarnedFreeUnitsChecked only refuses a grant that does
+			// not fit) yet sit so close to MaxInt64 that restore +
+			// grant wraps: 2000 + 9223372036854775000 wrapped to
+			// -9223372036854774616 and drove stock negative. Refuse
+			// the cancel instead of restoring a wrapped quantity.
+			total, aerr := money.AddQtyChecked(restore, freeRestore[pid])
+			if aerr != nil {
+				return aerr
+			}
+			restorePerProduct[pid] = total
+		}
+		// Refund shift: the invoice's own shift when still open, else the
+		// caller's open shift today; refused when no shift is open at all.
+		var refundShiftID int64
+		var invShiftID int64
+		_ = tx.QueryRow(`SELECT ShiftID FROM Invoices WHERE InvoiceID=?`, invoiceID).Scan(&invShiftID)
+		if cashRefund > 0 {
+			var id int64
+			err := tx.QueryRow(`SELECT ShiftID FROM Shifts WHERE ShiftID=? AND IsOpen=1`, invShiftID).Scan(&id)
+			if err == sql.ErrNoRows {
+				err = tx.QueryRow(`SELECT ShiftID FROM Shifts WHERE UserID=? AND ShiftDate=? AND IsOpen=1 ORDER BY ShiftID DESC LIMIT 1`,
+					user.ID, Today()).Scan(&id)
+			}
+			if err != nil {
+				return errors.New("لا يمكن رد المبلغ النقدي بدون شيفت مفتوح — افتح شيفت أولًا")
+			}
+			refundShiftID = id
+		}
+		now := Now()
 		// FIX-18 R18-A-L01: zero the remaining debt on cancel — the
 		// API used to return remaining:<amount> with
 		// is_canceled:true. PaidAmount is left untouched as the
 		// refund record.
-		if _, err := tx.Exec(`UPDATE Invoices SET IsCanceled=1,RemainingAmount=0,CanceledBy=?,CanceledAt=?,CancelReason=? WHERE InvoiceID=?`,
-			user.UserName, now, reason, invoiceID); err != nil {
+		// F4 (M1 re-review fix1): in-tx guard — the pre-tx IsCanceled
+		// hint above runs on s.DB before the tx starts, so two
+		// concurrent cancels both pass it; the in-tx re-check above
+		// plus this UPDATE close it. The UPDATE must only fire
+		// while the invoice is still un-canceled, and a 0-row update
+		// means the other cancel won: return the same error as the
+		// pre-check so the whole tx rolls back (no second stock
+		// restore, no second cash refund).
+		res, err := tx.Exec(`UPDATE Invoices SET IsCanceled=1,RemainingAmount=0,CanceledBy=?,CanceledAt=?,CancelReason=? WHERE InvoiceID=? AND IsCanceled=0`,
+			user.UserName, now, reason, invoiceID)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return errors.New("هذه الفاتورة ملغاة مسبقاً")
 		}
 		restoredDone := map[int64]bool{}
 		// FIX-17 SW2-L02: pre-cancel stock per product, for the audit
@@ -1278,12 +1436,13 @@ func (s *Store) CancelInvoice(ctx context.Context, user *auth.User, invoiceID in
 				}
 			}
 		}
+		refundOut = cashRefund
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	return cashRefund, nil
+	return refundOut, nil
 }
 
 // ListInvoices lists invoices in a date range (YYYY-MM-DD), newest first.

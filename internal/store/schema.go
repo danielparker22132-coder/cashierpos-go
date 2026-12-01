@@ -18,9 +18,33 @@ CREATE TABLE IF NOT EXISTS Users (
 	Password TEXT NOT NULL,
 	FullName TEXT DEFAULT '',
 	Role TEXT DEFAULT 'cashier',
+	Phone TEXT DEFAULT '',
+	CustomerID INTEGER,
 	IsActive INTEGER DEFAULT 1,
 	MustChangePassword INTEGER DEFAULT 0,
 	CreatedDate TEXT
+);
+-- M6: per-customer saved cart (Python app/db.py:518 CustomerCarts,
+-- app/notifications.py:939-1051). Quantity is TEXT like Python (a
+-- Decimal string, up to 3 decimals); Go reads it via money.ParseQty.
+CREATE TABLE IF NOT EXISTS CustomerCarts (
+	CartID INTEGER PRIMARY KEY AUTOINCREMENT,
+	UserID INTEGER,
+	ProductID INTEGER,
+	Quantity TEXT DEFAULT '1',
+	CreatedDate TEXT,
+	UNIQUE (UserID, ProductID)
+);
+-- M6: customer (storefront) sessions — a separate namespace from the
+-- staff Sessions table, so a customer token can never authenticate a
+-- staff endpoint (see internal/auth/customer.go).
+CREATE TABLE IF NOT EXISTS CustomerSessions (
+	Token TEXT PRIMARY KEY,
+	UserID INTEGER NOT NULL,
+	UserName TEXT NOT NULL,
+	Role TEXT NOT NULL,
+	CreatedAt TEXT,
+	ExpiresAt TEXT
 );
 CREATE TABLE IF NOT EXISTS Products (
 	ProductID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,6 +70,7 @@ CREATE TABLE IF NOT EXISTS Products (
 	ScaleEnabled INTEGER DEFAULT 0,
 	ScalePrefixOverride TEXT,
 	IsActive INTEGER DEFAULT 1,
+	IsDemo INTEGER DEFAULT 0,
 	ImageURL TEXT DEFAULT '',
 	CreatedDate TEXT
 );
@@ -57,6 +82,7 @@ CREATE TABLE IF NOT EXISTS Customers (
 	Balance INTEGER NOT NULL DEFAULT 0,
 	CreditLimit INTEGER NOT NULL DEFAULT 0,
 	IsActive INTEGER DEFAULT 1,
+	IsDemo INTEGER DEFAULT 0,
 	CreatedDate TEXT
 );
 CREATE TABLE IF NOT EXISTS Invoices (
@@ -155,6 +181,10 @@ CREATE TABLE IF NOT EXISTS Returns (
 	ReturnDate TEXT,
 	ReturnPaymentMethod TEXT DEFAULT 'Cash',
 	ShiftID INTEGER,
+	-- M2-3 (Python returns SMART): 'good' (سليم — restocked as
+	-- sellable) or 'damaged' (تالف — never added to sellable stock;
+	-- the StockMovements 'return_damaged' row is the record).
+	Condition TEXT NOT NULL DEFAULT 'good',
 	-- PR10-L1: the event id of the return event this row belongs
 	-- to — the first Returns row's ID of the ProcessReturn call
 	-- that wrote it (stamped by the writer; 0 = legacy row
@@ -176,6 +206,24 @@ CREATE TABLE IF NOT EXISTS Expenses (
 	ShiftID INTEGER,
 	ExpenseDate TEXT
 );
+-- M5-1: admin overhead expenses (Python app/db.py AdminExpenses) — a
+-- RECORD, not a cash movement: no ShiftID, no drawer leg, never
+-- touches the drawer/shift/daily-close cash. Amount is integer cents
+-- (Python stores TEXT decimals; Go stores cents like Expenses).
+-- The table is named AdminExpenses, NOT "expenses" — SQLite table
+-- names are case-insensitive, so "expenses" would collide with the
+-- cash Expenses table above. migrate() re-executes this schema string
+-- on every open, so existing DBs gain the table automatically.
+CREATE TABLE IF NOT EXISTS AdminExpenses (
+	ExpenseID INTEGER PRIMARY KEY AUTOINCREMENT,
+	ExpenseDate TEXT NOT NULL,
+	Category TEXT NOT NULL,
+	Description TEXT NOT NULL,
+	Amount INTEGER NOT NULL,
+	UserID INTEGER NOT NULL,
+	CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_expenses_date ON AdminExpenses(ExpenseDate);
 CREATE TABLE IF NOT EXISTS UserAttendance (
 	ID INTEGER PRIMARY KEY AUTOINCREMENT,
 	UserName TEXT,
@@ -334,9 +382,21 @@ CREATE TABLE IF NOT EXISTS PurchaseInvoices (
 	InvoiceNumber TEXT,
 	VendorID INTEGER,
 	PurchaseDate TEXT,
+	-- F1B-F11: creation timestamp (Now(), "YYYY-MM-DD HH:MM:SS") —
+	-- the ledger sorts purchase moves by THIS, not by the
+	-- user-chosen business PurchaseDate (which may be future-dated
+	-- and would sort a same-day payment credit before the debit,
+	-- dipping the running balance negative mid-ledger). The
+	-- purchase detail page still shows PurchaseDate.
+	CreatedAt TEXT,
 	TotalAmount INTEGER NOT NULL DEFAULT 0,
 	PaidAmount INTEGER NOT NULL DEFAULT 0,
 	RemainingAmount INTEGER NOT NULL DEFAULT 0,
+	-- M1-3: amount paid AT purchase time, frozen at creation. PaidAmount
+	-- is cumulative (bound payments + general allocations grow it), so
+	-- the vendor ledger reads this column for the purchase move's
+	-- credit instead of deriving it from PaidAmount.
+	PaidAtPurchase INTEGER NOT NULL DEFAULT 0,
 	DueDate TEXT,
 	PaymentMethod TEXT DEFAULT 'Cash',
 	UserID INTEGER,
@@ -377,6 +437,21 @@ CREATE TABLE IF NOT EXISTS VendorPayments (
 	Notes TEXT DEFAULT '',
 	FOREIGN KEY(VendorID) REFERENCES Vendors(VendorID),
 	FOREIGN KEY(PurchaseID) REFERENCES PurchaseInvoices(PurchaseID)
+);
+-- M3-1: pure book-balance adds to a vendor (Python
+-- VendorBalanceAdjustments, add_vendor_balance). One row per add, so
+-- the vendor ledger still ends exactly at CurrentBalance. Amount is
+-- integer cents like every other Go money column (Python stores TEXT
+-- Decimals; Go stores INTEGER cents).
+CREATE TABLE IF NOT EXISTS VendorBalanceAdjustments (
+	AdjustmentID INTEGER PRIMARY KEY AUTOINCREMENT,
+	VendorID INTEGER NOT NULL,
+	Amount INTEGER NOT NULL,
+	Reason TEXT NOT NULL,
+	CreatedBy INTEGER,
+	CreatedByName TEXT,
+	CreatedAt TEXT,
+	FOREIGN KEY(VendorID) REFERENCES Vendors(VendorID)
 );
 CREATE TABLE IF NOT EXISTS ProductBatches (
 	BatchID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -474,7 +549,26 @@ CREATE TABLE IF NOT EXISTS Payables (
 	Status TEXT DEFAULT 'open',
 	CreatedBy TEXT DEFAULT '',
 	CreatedAt TEXT,
-	PaidAt TEXT
+	PaidAt TEXT,
+	CancelledAt TEXT
+);
+-- M1-3: one row per settlement of a manual payable, and per spillover
+-- allocation of a vendor payment onto an open payable. A genuine
+-- settle_payable settlement has SourceVendorPaymentID NULL; a spillover
+-- allocation carries the VendorPayments row it came from, so the
+-- vendor ledger can skip it there (the VendorPayments row already
+-- carries that money as one credit) while the payable's own history
+-- stays truthful.
+CREATE TABLE IF NOT EXISTS PayablePayments (
+	PayablePaymentID INTEGER PRIMARY KEY AUTOINCREMENT,
+	PayableID INTEGER NOT NULL,
+	Amount INTEGER NOT NULL DEFAULT 0,
+	PaymentMethod TEXT DEFAULT '',
+	PaidBy TEXT DEFAULT '',
+	PaidAt TEXT,
+	ShiftID INTEGER,
+	Notes TEXT DEFAULT '',
+	SourceVendorPaymentID INTEGER
 );
 CREATE TABLE IF NOT EXISTS CourierDebts (
 	DebtID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -615,6 +709,11 @@ func (s *Store) migrate() error {
 	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN EvidenceAmount INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.DB.Exec(`ALTER TABLE OnlineOrders ADD COLUMN EvidenceReference TEXT DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE Products ADD COLUMN ImageURL TEXT DEFAULT ''`)
+	// M8 (demo data, Python db.py IsDemo): new DBs get IsDemo from the
+	// CREATE TABLEs above; existing DBs gain it here — same
+	// additive-ALTER pattern (errors ignored when the column exists).
+	_, _ = s.DB.Exec(`ALTER TABLE Products ADD COLUMN IsDemo INTEGER DEFAULT 0`)
+	_, _ = s.DB.Exec(`ALTER TABLE Customers ADD COLUMN IsDemo INTEGER DEFAULT 0`)
 	// FIX-2 L1: structural CashBox classification (see the CashBox DDL).
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN AutoKind TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE CashBox ADD COLUMN RefInvoiceID INTEGER NOT NULL DEFAULT 0`)
@@ -660,11 +759,70 @@ func (s *Store) migrate() error {
 	// the detail and batch rows. Old databases gain it on open.
 	_, _ = s.DB.Exec(`ALTER TABLE PurchaseInvoiceDetails ADD COLUMN ValidFrom TEXT`)
 	_, _ = s.DB.Exec(`ALTER TABLE ProductBatches ADD COLUMN ValidFrom TEXT`)
+	// M2-3: Returns.Condition for databases created before this lane.
+	_, _ = s.DB.Exec(`ALTER TABLE Returns ADD COLUMN Condition TEXT NOT NULL DEFAULT 'good'`)
+	// M6-2: Users.Phone + Users.CustomerID for databases created before
+	// this lane (new databases get them from the CREATE TABLE above).
+	_, _ = s.DB.Exec(`ALTER TABLE Users ADD COLUMN Phone TEXT DEFAULT ''`)
+	_, _ = s.DB.Exec(`ALTER TABLE Users ADD COLUMN CustomerID INTEGER`)
+	// M1-3: PayablePayments (new table, in the schema string above) and
+	// Payables.CancelledAt for databases created before this lane.
+	_, _ = s.DB.Exec(`ALTER TABLE Payables ADD COLUMN CancelledAt TEXT`)
+	// M1-3: PaidAtPurchase on PurchaseInvoices, backfilled once for
+	// pre-lane rows. The backfill is exact: before this lane a general
+	// vendor payment never touched PaidAmount, so PaidAmount − bound
+	// VendorPayments == paid at purchase. The marker makes it one-shot
+	// — later rows carry their frozen value from the INSERT.
+	_, _ = s.DB.Exec(`ALTER TABLE PurchaseInvoices ADD COLUMN PaidAtPurchase INTEGER NOT NULL DEFAULT 0`)
+	// FA-F7: the backfill UPDATE error is checked and the marker is
+	// set ONLY on success — a failed UPDATE used to be swallowed
+	// while the marker was set anyway, leaving PaidAtPurchase 0
+	// forever with no error anywhere.
+	if s.GetSetting("paid_at_purchase_backfilled") == "" {
+		if _, err := s.DB.Exec(`UPDATE PurchaseInvoices SET PaidAtPurchase =
+			MAX(0, PaidAmount - COALESCE((SELECT SUM(Amount) FROM VendorPayments
+				WHERE VendorPayments.PurchaseID = PurchaseInvoices.PurchaseID), 0))`); err != nil {
+			return err
+		}
+		if err := s.SetSetting("paid_at_purchase_backfilled", "1"); err != nil {
+			return err
+		}
+	}
+	// F1B-F11: CreatedAt on PurchaseInvoices, backfilled from
+	// PurchaseDate for pre-fix rows. The backfill is idempotent —
+	// only rows with NULL/empty CreatedAt are touched — so NO
+	// one-shot marker is needed (unlike PaidAtPurchase above,
+	// whose formula is NOT re-runnable on post-fix rows with
+	// general allocations; a marker here would only add the
+	// FA-F7 failure mode of "marker set, backfill skipped").
+	// PurchaseDate is the SAFE backfill value: a date-only string
+	// sorts before every same-day timestamp, so a backfilled
+	// purchase move reads debit-first, never after a same-day
+	// payment. (Residual limit: a legacy row whose PurchaseDate
+	// is FUTURE relative to its payment still sorts after it —
+	// no creation timestamp was ever recorded pre-fix. That shape
+	// cannot exist in production: the live site is pre-M1, where
+	// PurchaseDate was hard-coded to Today().) Runs BEFORE
+	// ensurePurchaseFKs below so the FK rebuild copies the
+	// backfilled values (F2 lesson); the UPDATE error is
+	// returned, not swallowed (FA-F7 lesson).
+	_, _ = s.DB.Exec(`ALTER TABLE PurchaseInvoices ADD COLUMN CreatedAt TEXT`)
+	if _, err := s.DB.Exec(`UPDATE PurchaseInvoices SET CreatedAt=PurchaseDate
+		WHERE CreatedAt IS NULL OR CreatedAt=''`); err != nil {
+		return err
+	}
 	if err := s.backfillCashBoxKinds(); err != nil {
 		return err
 	}
 	// FIX-2 L3: FKs on PurchaseInvoices / ProductBatches for old DBs.
 	if err := s.ensurePurchaseFKs(); err != nil {
+		return err
+	}
+	// M1-3: legacy repair — open vendor payables created before the
+	// one-truth fix never raised CurrentBalance; add each one's
+	// remaining once, tracked by the AppSettings marker (idempotent,
+	// re-runnable; see repairVendorPayableBalances).
+	if err := s.repairVendorPayableBalances(); err != nil {
 		return err
 	}
 	return nil
@@ -752,9 +910,11 @@ func (s *Store) ensurePurchaseFKs() error {
 				InvoiceNumber TEXT,
 				VendorID INTEGER,
 				PurchaseDate TEXT,
+				CreatedAt TEXT,
 				TotalAmount INTEGER NOT NULL DEFAULT 0,
 				PaidAmount INTEGER NOT NULL DEFAULT 0,
 				RemainingAmount INTEGER NOT NULL DEFAULT 0,
+				PaidAtPurchase INTEGER NOT NULL DEFAULT 0,
 				DueDate TEXT,
 				PaymentMethod TEXT DEFAULT 'Cash',
 				UserID INTEGER,
@@ -764,7 +924,7 @@ func (s *Store) ensurePurchaseFKs() error {
 				IsCanceled INTEGER DEFAULT 0,
 				FOREIGN KEY(VendorID) REFERENCES Vendors(VendorID)
 			)`,
-			columns: `PurchaseID,InvoiceNumber,VendorID,PurchaseDate,TotalAmount,PaidAmount,RemainingAmount,DueDate,PaymentMethod,UserID,UserName,ShiftID,Notes,IsCanceled`,
+			columns: `PurchaseID,InvoiceNumber,VendorID,PurchaseDate,CreatedAt,TotalAmount,PaidAmount,RemainingAmount,PaidAtPurchase,DueDate,PaymentMethod,UserID,UserName,ShiftID,Notes,IsCanceled`,
 		},
 		{
 			table: "ProductBatches",

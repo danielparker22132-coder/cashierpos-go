@@ -40,6 +40,7 @@ type Customer struct {
 	StoredBalance money.Cents // Customers.Balance column (kept in sync)
 	CreditLimit   money.Cents
 	IsActive      bool
+	IsDemo        bool // M8: demo seed row (Python Customers.IsDemo) — shown marked in staff lists, deleted by ClearDemo only
 	CreatedDate   string
 }
 
@@ -185,22 +186,35 @@ func (s *Store) GetCustomer(ctx context.Context, user *auth.User, id int64) (*Cu
 }
 
 // ListCustomers returns customers (live balances), optionally filtered by
-// name/phone substring (U-04). Empty query returns all, cash customer first.
+// name/phone substring (U-04). Empty query returns all.
+// M7-4 (Python services.py list_customers include_cash_customer): the
+// walk-in cash customer (CustomerID 1, 'عميل نقدي') is NOT a registered
+// customer — the management list passes includeCash=false so it never
+// appears there (list, count or debt total alike, which all read this
+// list). The default callers that need row 1 (sales picker is a separate
+// query, customersForPicker) are untouched; the generic JSON API keeps
+// includeCash=true, mirroring Python's default True.
+// M7-5 (Python list_customers ORDER BY CustomerName): ordered by name
+// (SQLite BINARY collation, exactly as Python's ORDER BY CustomerName).
 // FIX-1 M7: service permission check (manage_customers).
-func (s *Store) ListCustomers(ctx context.Context, user *auth.User, query string) ([]*Customer, error) {
+func (s *Store) ListCustomers(ctx context.Context, user *auth.User, query string, includeCash bool) ([]*Customer, error) {
 	if err := requireUser(user, rbac.PermManageCustomers); err != nil {
 		return nil, err
 	}
 	q := strings.TrimSpace(query)
+	cashFilter := ""
+	if !includeCash {
+		cashFilter = " AND CustomerID<>1"
+	}
 	var rows *sql.Rows
 	var err error
 	if q == "" {
-		rows, err = s.DB.Query(`SELECT CustomerID,CustomerName,Phone,Address,Balance,CreditLimit,IsActive,CreatedDate
-			FROM Customers ORDER BY CustomerID`)
+		rows, err = s.DB.Query(`SELECT CustomerID,CustomerName,Phone,Address,Balance,CreditLimit,IsActive,IsDemo,CreatedDate
+			FROM Customers WHERE 1=1` + cashFilter + ` ORDER BY CustomerName`)
 	} else {
 		like := "%" + q + "%"
-		rows, err = s.DB.Query(`SELECT CustomerID,CustomerName,Phone,Address,Balance,CreditLimit,IsActive,CreatedDate
-			FROM Customers WHERE CustomerName LIKE ? OR Phone LIKE ? ORDER BY CustomerID`, like, like)
+		rows, err = s.DB.Query(`SELECT CustomerID,CustomerName,Phone,Address,Balance,CreditLimit,IsActive,IsDemo,CreatedDate
+			FROM Customers WHERE (CustomerName LIKE ? OR Phone LIKE ?)` + cashFilter + ` ORDER BY CustomerName`, like, like)
 	}
 	if err != nil {
 		return nil, err
@@ -213,13 +227,14 @@ func (s *Store) ListCustomers(ctx context.Context, user *auth.User, query string
 	for rows.Next() {
 		var c Customer
 		var stored, limit int64
-		var active int
-		if err := rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Address, &stored, &limit, &active, &c.CreatedDate); err != nil {
+		var active, isDemo int
+		if err := rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Address, &stored, &limit, &active, &isDemo, &c.CreatedDate); err != nil {
 			return nil, err
 		}
 		c.StoredBalance = money.Cents(stored)
 		c.CreditLimit = money.Cents(limit)
 		c.IsActive = active == 1
+		c.IsDemo = isDemo == 1
 		out = append(out, &c)
 	}
 	if err := rows.Err(); err != nil {
@@ -282,6 +297,12 @@ func (s *Store) ListDebtors(ctx context.Context, user *auth.User) ([]*DebtorRow,
 	if err := requireUser(user, rbac.PermManageCustomers); err != nil {
 		return nil, err
 	}
+	// M7-4 (Python ui/customers.py load_debtors): the walk-in cash
+	// customer never lists as a debtor — even if a walk-in invoice
+	// were left partially paid, its debt is not a registered
+	// customer's debt. (NOTE: this comment must stay OUTSIDE the SQL
+	// raw string below — a previous draft put it inside the query and
+	// SQLite rejected the "//" with near "/": syntax error.)
 	rows, err := s.DB.Query(`SELECT c.CustomerID,c.CustomerName,c.Phone,c.Address,c.Balance,c.CreditLimit,c.IsActive,c.CreatedDate,
 		(SELECT COUNT(*) FROM Invoices i WHERE i.CustomerID=c.CustomerID AND i.IsCanceled=0 AND i.RemainingAmount>0),
 		(SELECT MAX(i.InvoiceDate) FROM Invoices i WHERE i.CustomerID=c.CustomerID AND i.IsCanceled=0),
@@ -290,7 +311,7 @@ func (s *Store) ListDebtors(ctx context.Context, user *auth.User) ([]*DebtorRow,
 				AND i.PaidAmount>COALESCE((SELECT -SUM(p.Amount) FROM Payments p WHERE p.InvoiceID=i.InvoiceID AND p.Amount<0),0)))
 			UNION ALL SELECT i.InvoiceDate FROM Invoices i WHERE i.CustomerID=c.CustomerID AND i.IsCanceled=0
 				AND i.PaidAmount>COALESCE((SELECT -SUM(p.Amount) FROM Payments p WHERE p.InvoiceID=i.InvoiceID AND p.Amount<0),0)))
-		FROM Customers c ORDER BY c.CustomerID`)
+		FROM Customers c WHERE c.CustomerID<>1 ORDER BY c.CustomerID`)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +459,11 @@ func (s *Store) CustomerStatement(ctx context.Context, user *auth.User, id int64
 	// show the paidOut part; the debtReduction part shows as the
 	// invoice's own Remaining dropping to 0 — so the gap between
 	// (purchases - paid) and the balance after a return is exactly
-	// the return, split across the two visible places.
+	// the return, split across the two visible places. (M2-2: the
+	// debt-offset TRACE rows are deliberately NOT listed here —
+	// they are not cash received, and adding them to TotalPaid
+	// would break this identity. They stay visible in the
+	// per-invoice payments list, GetInvoice.)
 	prows, err := s.DB.Query(`SELECT d, amt, m, invno, notes FROM (
 			SELECT cp.PaymentDate AS d, cp.Amount AS amt,
 				COALESCE(cp.PaymentMethod,'') AS m,
@@ -593,7 +618,8 @@ func (s *Store) PayCustomerDebtGeneral(ctx context.Context, user *auth.User, cus
 		return 0, err
 	}
 	var newBalance money.Cents
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	// M1-2: BEGIN IMMEDIATE — a debt collection is a money mutation.
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		live, err := LiveCustomerBalance(tx, customerID)
 		if err != nil {
 			return err
@@ -657,7 +683,8 @@ func (s *Store) payCustomerInvoice(ctx context.Context, user *auth.User, expecte
 		return 0, err
 	}
 	var newRemaining money.Cents
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	// M1-2: BEGIN IMMEDIATE — a debt collection is a money mutation.
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		var customerID int64
 		var rem int64
 		var canceled int

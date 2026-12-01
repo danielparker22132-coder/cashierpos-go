@@ -1,0 +1,17 @@
+{{template "chrome-top" .}}
+<h1>المخزون التالف</h1>
+<p class="hint">بضاعة رجعت تالفة ولم تُعَد للمخزون القابل للبيع — الكمية والقيمة هنا بسعر الشراء الأصلي المسجَّل عند المرتجع. الإتلاف يخصم من التالف الموجود فقط ولا يمس المخزون القابل للبيع.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>المنتج</th><th>الكمية التالفة</th><th>القيمة</th></tr></thead>
+  <tbody>
+  {{range .Data.Rows}}
+    <tr><td>{{.ProductName}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{egp .Value}}</td></tr>
+  {{else}}
+    <tr><td colspan="3">لا يوجد مخزون تالف</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p><a class="btn" href="/returns">رجوع للمرتجعات</a></p>
+{{template "chrome-bottom" .}}

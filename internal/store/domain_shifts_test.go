@@ -392,8 +392,8 @@ func TestDailyClose(t *testing.T) {
 		t.Fatalf("expense: %v", err)
 	}
 	// Partial return of 1 unit of invoice 1 (refund 2000 cash).
-	// do_return is Admin/Manager/Supervisor only — the cashier may
-	// not return; the supervisor returns from their own open shift.
+	// M2-1 (jony ruling 2026-11-30): the cashier CAN return now;
+	// this test still uses the supervisor's own open shift.
 	sup := b2TestUser(t, s, "sup1", "supervisor")
 	if _, err := s.OpenShift(ctx, sup, money.Cents(10000), false); err != nil {
 		t.Fatalf("supervisor open: %v", err)

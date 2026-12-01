@@ -9,6 +9,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -17,23 +19,57 @@ import (
 // Store wraps the single SQLite connection (MaxOpenConns(1) serialises writes).
 type Store struct {
 	DB   *sql.DB
+	immDB *sql.DB // second handle to the same file with _txlock=immediate (M1-2)
 	Path string
 }
+
+// memDBCounter gives each in-memory Open a unique shared-cache URI name,
+// so parallel/sequential OpenTest stores never share one database.
+var memDBCounter int64
 
 // Open opens (creating if needed) the database at path, applies the schema
 // and seeds the first-run admin + cash customer.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	dsnPath := path
+	if path == ":memory:" {
+		// ":memory:" is per-connection in SQLite — the immediate
+		// handle would see an empty database. A unique shared-cache
+		// URI makes both handles see the same in-memory database.
+		n := atomic.AddInt64(&memDBCounter, 1)
+		dsnPath = fmt.Sprintf("file:m1memdb_%d?mode=memory&cache=shared", n)
+	}
+	// The memory URI already carries a query string — further params
+	// join with &, not a second ? (a double-? DSN makes SQLite fail
+	// every statement with "out of memory").
+	sep := "?"
+	if strings.Contains(dsnPath, "?") {
+		sep = "&"
+	}
+	db, err := sql.Open("sqlite", dsnPath+sep+"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{DB: db, Path: path}
+	// M1-2: the immediate handle. modernc.org/sqlite honours
+	// _txlock=immediate (newTx issues "BEGIN IMMEDIATE"), so every
+	// transaction begun on this handle takes the RESERVED lock up
+	// front — the loser of a two-writer race blocks at BEGIN (up to
+	// the 5 s busy timeout) and re-reads the winner's committed
+	// state, instead of writing back a stale base + delta.
+	immDB, err := sql.Open("sqlite", dsnPath+sep+"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	immDB.SetMaxOpenConns(1)
+	s := &Store{DB: db, immDB: immDB, Path: path}
 	if err := s.migrate(); err != nil {
+		immDB.Close()
 		db.Close()
 		return nil, err
 	}
 	if err := s.seed(); err != nil {
+		immDB.Close()
 		db.Close()
 		return nil, err
 	}
@@ -45,7 +81,12 @@ func OpenTest() (*Store, error) {
 	return Open(":memory:")
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+func (s *Store) Close() error {
+	if s.immDB != nil {
+		_ = s.immDB.Close()
+	}
+	return s.DB.Close()
+}
 
 // Tx runs fn inside a single transaction (rollback on error).
 func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -58,6 +99,52 @@ func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// TxImmediate runs fn inside a transaction that takes the RESERVED lock
+// up front (BEGIN IMMEDIATE — Python _immediate_transaction, M1-2).
+// A plain deferred transaction lets two writers both pass their
+// in-transaction re-reads (SELECTs take only a SHARED lock) and the
+// loser then writes back a stale base + delta (stock 101 instead of
+// 102, vendor balance 50 instead of 100). With BEGIN IMMEDIATE the
+// loser blocks at lock acquisition and every re-read inside sees the
+// winner's committed state. All money-posting paths use this; read-only
+// and non-money transactions keep Tx.
+//
+// The BEGIN itself is retried (up to 3 attempts, short backoff) when
+// lock contention outlasts the busy timeout, mirroring Python — only
+// contention is retried. A Store without an immediate handle (never
+// built by Open) falls back to Tx.
+func (s *Store) TxImmediate(ctx context.Context, fn func(*sql.Tx) error) error {
+	if s.immDB == nil {
+		return s.Tx(ctx, fn)
+	}
+	var tx *sql.Tx
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		tx, err = s.immDB.BeginTx(ctx, nil)
+		if err == nil {
+			break
+		}
+		if !isLockedErr(err) || attempt == 2 {
+			return err
+		}
+		time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// isLockedErr reports whether err is SQLite lock contention.
+func isLockedErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "locked") || strings.Contains(m, "busy")
 }
 
 // Today returns the current date in Africa/Cairo as YYYY-MM-DD.
@@ -166,6 +253,7 @@ func (s *Store) seed() error {
 			"store_phone":                   "",
 			"store_address":                 "نجع حمادي",
 			"auto_lock_minutes":             "15",
+			"auto_close_stale_shifts":       "1",
 			"dark_mode":                     "0",
 			"invoice_number_high_water":     "0",
 			"delivery_zones":                `[{"name":"نجع حمادي","fee":0,"active":true}]`,

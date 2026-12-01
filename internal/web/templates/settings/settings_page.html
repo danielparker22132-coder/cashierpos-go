@@ -15,8 +15,15 @@
 <label>مهلة القفل التلقائي (دقيقة — 0 = بلا مدة عامة) <input type="number" name="auto_lock_minutes" value="{{.Data.AutoLock}}" min="0" max="600"></label>
 <p class="hint"><a href="/lock/settings">إعدادات القفل التلقائي</a> — مهلة عامة ومهلة لكل مستخدم على حدة</p>
 <label><input type="checkbox" name="dark_mode" value="1"{{if .Data.DarkMode}} checked{{end}}> الوضع الداكن (يُطبَّق فوراً)</label>
+<label><input type="checkbox" name="auto_close_stale_shifts" value="1"{{if .Data.AutoCloseStale}} checked{{end}}> الإغلاق التلقائي للشيفتات المتأخرة عند بداية يوم جديد (الفعلي = المتوقع، بلا حركة نقدية، ولا فتح تلقائي أبداً)</label>
 <button type="submit" class="btn-primary">حفظ الإعدادات العامة</button>
 </form>
+
+<h2>الشيفتات المتأخرة</h2>
+<form method="post" action="/shifts/close-stale" class="form" data-confirm="إغلاق كل الشيفتات المتأخرة (من أيام سابقة) لكل المستخدمين الآن؟">
+<button type="submit" class="btn-primary">إغلاق الشيفتات المتأخرة الآن</button>
+</form>
+<p class="hint">يعمل حتى مع إيقاف الإغلاق التلقائي أعلاه — الإيقاف يمنع الإغلاق التلقائي فقط، لا اليدوي. <a href="/shifts/stale-history">سجل الإغلاق التلقائي للشيفتات</a></p>
 
 <h2>مناطق التوصيل</h2>
 <p class="hint">منطقة «نجع حمادي» برسوم 0 ومفعّلة دائماً — لا تُعاد إلى 20 أبداً. الرسوم بالجنيه (مثال 15 أو 15.50)</p>
@@ -80,6 +87,16 @@
 <label>عتبة نسبة الخصم % (0 = معطلة) <input type="number" name="alert_threshold_discount_pct" value="{{.Data.Thresholds.DiscountPct}}" min="0" max="100"></label>
 <label>عتبة مبلغ المرتجع (0 = معطلة) <input name="alert_threshold_return_amount" value="{{egp .Data.Thresholds.ReturnAmount}}" dir="ltr"></label>
 <button type="submit" class="btn-primary">حفظ العتبات</button>
+</form>
+
+<h2>البيانات التجريبية</h2>
+<p>هذه البيانات تجريبية ويمكن حذفها في أي وقت. الكتالوج الحقيقي يبدأ فارغًا. البيانات التجريبية لا تظهر في المتجر أبدًا. الموجود الآن: {{.Data.Demo.Products}} منتجات تجريبية، {{.Data.Demo.Customers}} عملاء تجريبيون.</p>
+<form method="post" action="/settings/demo/seed" class="form">
+<button type="submit" class="btn-primary">تحميل بيانات تجريبية</button>
+</form>
+<form method="post" action="/settings/demo/clear" class="form">
+<label>اكتب «حذف تجريبي» للتأكيد — سيتم حذف البيانات التجريبية فقط <input name="confirm" required></label>
+<button type="submit" class="btn-primary">حذف البيانات التجريبية</button>
 </form>
 
 <h2>إعادة تعيين قاعدة البيانات</h2>

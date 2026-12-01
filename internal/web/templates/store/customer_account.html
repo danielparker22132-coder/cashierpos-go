@@ -1,0 +1,61 @@
+{{template "store-top" .}}
+
+<div class="store-container">
+  <h1>حسابي</h1>
+  <p>مرحبًا، {{if .Data.Customer.FullName}}{{.Data.Customer.FullName}}{{else}}{{.Data.Customer.UserName}}{{end}}{{if .Data.Phone}} — {{.Data.Phone}}{{end}}</p>
+  <p><a href="/store">تصفح المنتجات</a></p>
+
+  <h2>سلتي المحفوظة</h2>
+  {{if .Data.Cart}}
+  <table>
+    <tr><th>المنتج</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th><th></th></tr>
+    {{range .Data.Cart}}<tr>
+      <td>{{.ProductName}}</td>
+      <td>{{egp .RetailPrice}}</td>
+      <td>
+        <form method="post" action="/customer/cart/set" style="display:inline">
+          <input type="hidden" name="product_id" value="{{.ProductID}}">
+          <input type="number" name="qty" value="{{qty .Quantity}}" min="0" step="0.001" style="width:6em">
+          <button type="submit" class="store-btn store-btn-small">تحديث</button>
+        </form>
+      </td>
+      <td>{{egp .LineTotal}}</td>
+      <td>
+        <form method="post" action="/customer/cart/remove" style="display:inline">
+          <input type="hidden" name="product_id" value="{{.ProductID}}">
+          <button type="submit" class="store-btn store-btn-small">حذف</button>
+        </form>
+      </td>
+    </tr>{{end}}
+  </table>
+  <p>الإجمالي: {{egp .Data.CartTotal}}</p>
+  <form method="post" action="/customer/cart/clear">
+    <button type="submit" class="store-btn">إفراغ السلة</button>
+  </form>
+  {{else}}<p>سلتك فارغة — تصفح المتجر وأضف منتجات من حسابك.</p>{{end}}
+
+  <h2>إشعاراتي{{if .Data.Unread}} ({{.Data.Unread}} غير مقروءة){{end}}</h2>
+  {{if .Data.Inbox}}
+  <form method="post" action="/customer/notifications/read-all">
+    <button type="submit" class="store-btn store-btn-small">تعليم الكل كمقروء</button>
+  </form>
+  <ul>
+    {{range .Data.Inbox}}<li>
+      <strong>{{.Title}}</strong>{{if .IsRead}}{{else}} <span>(غير مقروء)</span>{{end}}
+      <br>{{.Body}}
+      <br><small>{{ledgerTime .CreatedAt}}</small>
+      {{if .IsRead}}{{else}}
+      <form method="post" action="/customer/notifications/{{.ID}}/read" style="display:inline">
+        <button type="submit" class="store-btn store-btn-small">تعليم كمقروء</button>
+      </form>
+      {{end}}
+    </li>{{end}}
+  </ul>
+  {{else}}<p>لا توجد إشعارات بعد.</p>{{end}}
+
+  <form method="post" action="/customer/logout">
+    <button type="submit" class="store-btn">تسجيل الخروج</button>
+  </form>
+</div>
+
+{{template "store-bottom" .}}

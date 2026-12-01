@@ -34,8 +34,14 @@ import (
 
 // staffUser resolves the caller for a staff API request: the cookie
 // session first, then a Bearer JWT. Nil when neither authenticates.
+// M6: a customer account is never a staff user — a customer-role row
+// resolves to nil here even with a valid JWT/cookie, so customer
+// sessions can never reach staff API endpoints.
 func (s *Server) staffUser(r *http.Request) *auth.User {
 	if u := CurrentUser(r); u != nil {
+		if u.Role == auth.RoleCustomer {
+			return nil
+		}
 		return u
 	}
 	h := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -51,7 +57,7 @@ func (s *Server) staffUser(r *http.Request) *auth.User {
 	err = s.Store.DB.QueryRow(`SELECT UserID,UserName,FullName,Role,IsActive,MustChangePassword
 		FROM Users WHERE UserName=?`, claims.Username).
 		Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &isActive, &mustChange)
-	if err != nil || isActive != 1 {
+	if err != nil || isActive != 1 || u.Role == auth.RoleCustomer {
 		return nil
 	}
 	u.IsActive = true
@@ -67,6 +73,12 @@ func (s *Server) RequireStaffAPI(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u := s.staffUser(r)
 		if u == nil {
+			// M6: a logged-in customer hitting a staff API endpoint
+			// is denied (403), not treated as anonymous (401).
+			if CurrentCustomer(r) != nil {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "غير مسموح — حساب العميل لا يصل إلى صفحات الموظفين"})
+				return
+			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "يلزم تسجيل الدخول"})
 			return
 		}
@@ -114,7 +126,13 @@ func (s *Server) handleAPIAuthLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := auth.Authenticate(s.Store.DB, req.Username, req.Password)
-	if err != nil {
+	if err != nil || u.Role == auth.RoleCustomer {
+		// M6: customer accounts never receive a staff JWT — they fail
+		// exactly like bad credentials. Customer login is
+		// POST /api/customer/login.
+		if err == nil {
+			err = auth.ErrBadCredentials
+		}
 		// FIX-27 R27-E-F1 (auth audit): the same raw Authenticate
 		// driver error reached this JSON endpoint verbatim via
 		// apiErr (Users dropped -> "no such table: Users").

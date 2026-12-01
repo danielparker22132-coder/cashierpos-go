@@ -410,7 +410,10 @@ func TestPurchaseForm_WideBatchFieldFits13CharCode(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /purchases/new: status = %d, want 200", code)
 	}
-	if n := strings.Count(body, `<td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px">`); n != 5 {
+	// M7-1: the batch input now also carries title="..." (tooltip on
+	// EVERY purchase-form control); the R-F2 geometry pin below is the
+	// same tag with that attribute included.
+	if n := strings.Count(body, `<td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة.">`); n != 5 {
 		t.Fatalf("wide batch inputs (min-width 124px, tight padding) = %d, want 5", n)
 	}
 	if strings.Contains(body, `<input name="batch" size="8">`) {

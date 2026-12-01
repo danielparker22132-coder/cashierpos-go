@@ -17,9 +17,10 @@
 <label>من <input type="date" name="from" value="{{.Data.From}}"></label>
 <label>إلى <input type="date" name="to" value="{{.Data.To}}"></label>
 {{if eq .Data.Kind "customer"}}<label>معرّف العميل <input name="customer_id" value="{{if .Data.Customer}}{{.Data.Customer.CustomerID}}{{end}}"></label>{{end}}
-{{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}<label>نوع البيع <input name="sale_type" placeholder="retail / wholesale (فارغ = الكل)"></label>{{end}}
+{{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}<label>نوع البيع <input name="sale_type" value="{{.Data.SaleType}}" placeholder="retail / wholesale (فارغ = الكل)"></label>
+<span>عرض صافي الربح:</span> <label><input type="radio" name="profit_view" value="before"{{if eq .Data.ProfitView "before"}} checked{{end}}> قبل المصروفات</label> <label><input type="radio" name="profit_view" value="after"{{if ne .Data.ProfitView "before"}} checked{{end}}> بعد المصروفات</label>{{end}}
 <button type="submit">عرض</button>
-<a href="/reports/export?kind={{.Data.Kind}}&from={{.Data.From}}&to={{.Data.To}}">{{template "icon-upload"}} تصدير CSV</a>
+<a href="/reports/export?kind={{.Data.Kind}}&from={{.Data.From}}&to={{.Data.To}}{{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}&sale_type={{.Data.SaleType}}&profit_view={{.Data.ProfitView}}{{end}}">{{template "icon-upload"}} تصدير CSV</a>
 </div></form>
 {{end}}
 
@@ -35,6 +36,10 @@
 {{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}{{with .Data.Profit}}
 <h2>تحليل الربح ({{.From}} — {{.To}})</h2>
 <p>إجمالي المبيعات: {{egp .TotalSales}} | التكلفة: {{egp .TotalCost}} | الربح: {{egp .TotalProfit}}</p>
+<h3>الربح قبل المرتجعات وبعدها</h3>
+<p>الربح قبل المرتجعات: {{egp .GrossProfit}} | المرتجعات: {{.ReturnsCount}} مرتجع — قيمة المرتجع: {{egp .ReturnsRefunded}} — الربح المعكوس: {{egp .ReturnsProfitReversed}} | صافي الربح بعد المرتجعات: {{egp .TotalProfit}}</p>
+{{if eq $.Data.ProfitView "before"}}<p>صافي الربح: {{egp .TotalProfit}}</p>{{else}}<p>صافي الربح (بعد المصروفات): {{egp .ProfitAfterExpenses}} — المصروفات: {{egp .ExpensesTotal}}{{if $.Data.SaleType}} (للفترة كلها){{end}}</p>{{end}}
+{{if eq .ReturnsCount 0}}<p>لا توجد مرتجعات في هذه الفترة</p>{{end}}
 {{if .BySaleType}}<h3>حسب نوع البيع</h3><div class="table-wrap"><table><tr><th>النوع</th><th>عدد الفواتير</th><th>المبيعات</th><th>الربح</th></tr>
 {{range .BySaleType}}<tr><td>{{saleTypeAr .SaleType}}</td><td>{{.InvoiceCount}}</td><td class="num">{{egp .TotalSales}}</td><td class="num">{{egp .TotalProfit}}</td></tr>{{end}}</table></div>{{end}}
 {{if .Top10}}<h3>أفضل 10 منتجات ربحاً</h3><div class="table-wrap"><table><tr><th>المنتج</th><th>الكمية</th><th>المبيعات</th><th>الربح</th></tr>
@@ -67,7 +72,7 @@
 {{if eq .Data.Kind "canceled"}}
 <h2>الفواتير الملغاة</h2>
 {{if .Data.Canceled}}<div class="table-wrap"><table><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الكاشير</th><th>الصافي</th><th>ألغاها</th><th>السبب</th></tr>
-{{range .Data.Canceled}}<tr><td>{{.InvoiceNumber}}</td><td>{{.InvoiceDate}}</td><td>{{.UserName}}</td><td class="num">{{egp .NetAmount}}</td><td>{{.CanceledBy}}</td><td>{{.CancelReason}}</td></tr>{{end}}</table></div>
+{{range .Data.Canceled}}<tr><td>{{.InvoiceNumber}}</td><td>{{ledgerTime .InvoiceDate}}</td><td>{{.UserName}}</td><td class="num">{{egp .NetAmount}}</td><td>{{.CanceledBy}}</td><td>{{.CancelReason}}</td></tr>{{end}}</table></div>
 {{else}}<p>لا توجد فواتير ملغاة في الفترة</p>{{end}}
 {{end}}
 
@@ -82,7 +87,7 @@
 <h2>تقرير عميل: {{.CustomerName}} ({{.Phone}})</h2>
 <p>الرصيد الحي: {{egp .Balance}} | حد الائتمان: {{egp .CreditLimit}} | فواتير الفترة: {{.InvoiceCount}} | مبيعات الفترة: {{egp .TotalSales}} | مدفوعات الفترة: {{egp .TotalPaid}}</p>
 {{if .Invoices}}<h3>الفواتير</h3><div class="table-wrap"><table><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>ملغاة</th></tr>
-{{range .Invoices}}<tr><td><a href="/sales/{{.InvoiceID}}">{{.InvoiceNumber}}</a></td><td>{{.InvoiceDate}}</td><td class="num">{{egp .NetAmount}}</td><td class="num">{{egp .PaidAmount}}</td><td class="num">{{egp .Remaining}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</table></div>{{end}}
+{{range .Invoices}}<tr><td><a href="/sales/{{.InvoiceID}}">{{.InvoiceNumber}}</a></td><td>{{ledgerTime .InvoiceDate}}</td><td class="num">{{egp .NetAmount}}</td><td class="num">{{egp .PaidAmount}}</td><td class="num">{{egp .Remaining}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</table></div>{{end}}
 {{if .Payments}}<h3>المدفوعات</h3><div class="table-wrap"><table><tr><th>التاريخ</th><th>المبلغ</th><th>الطريقة</th><th>استلمها</th></tr>
 {{range .Payments}}<tr><td>{{.PaymentDate}}</td><td class="num">{{egp .Amount}}</td><td>{{payMethodAr .Method}}</td><td>{{.ReceivedBy}}</td></tr>{{end}}</table></div>{{end}}
 {{else}}<p>أدخل معرّف العميل في النموذج أعلاه لعرض تقريره</p>{{end}}{{end}}
@@ -91,11 +96,13 @@
 <h2>تحليل المرتجعات ({{.From}} — {{.To}})</h2>
 <p>عدد المرتجعات: {{.Count}} | إجمالي المرتجع: {{egp .TotalValue}} | الربح المفقود: {{egp .LostProfit}}</p>
 {{$hasApprox := false}}{{range .ByProduct}}{{if avgApprox .TotalValue .Qty}}{{$hasApprox = true}}{{end}}{{end}}
-{{if .ByProduct}}<h3>حسب المنتج</h3><div class="table-wrap"><table><tr><th>المنتج</th><th>العدد</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr>
-{{range .ByProduct}}<tr><td>{{.ProductName}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{if avgApprox .TotalValue .Qty}}≈{{end}}{{egp (avgUnit .TotalValue .Qty)}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>{{end}}</table></div>{{end}}
+{{if .ByProduct}}<h3>حسب المنتج</h3><div class="table-wrap"><table><tr><th>المنتج</th><th>العدد</th><th>الكمية</th><th>تالف</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr>
+{{range .ByProduct}}<tr><td>{{.ProductName}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{qty .DamagedQty}}</td><td class="num">{{if avgApprox .TotalValue .Qty}}≈{{end}}{{egp (avgUnit .TotalValue .Qty)}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>{{end}}</table></div>{{end}}
 {{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
 {{if .ByUser}}<h3>حسب المستخدم</h3><div class="table-wrap"><table><tr><th>المستخدم</th><th>العدد</th><th>القيمة</th><th>الربح المفقود</th></tr>
 {{range .ByUser}}<tr><td>{{.UserName}}</td><td>{{.Count}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>{{end}}</table></div>{{end}}
+{{if .ByReason}}<h3>حسب السبب</h3><div class="table-wrap"><table><tr><th>السبب</th><th>العدد</th><th>الكمية</th><th>القيمة</th></tr>
+{{range .ByReason}}<tr><td>{{.Reason}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{egp .TotalValue}}</td></tr>{{end}}</table></div>{{end}}
 {{end}}{{end}}
 
 {{template "chrome-bottom" .}}

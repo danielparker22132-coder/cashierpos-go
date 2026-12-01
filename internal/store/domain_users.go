@@ -13,11 +13,16 @@ import (
 )
 
 // UserRecord is one Users row (no password hash exposed).
+// M6-2: Phone is the normalised 11-digit form ("" when unset);
+// CustomerID links the login account to a Customers row (0 = none).
 type UserRecord struct {
 	ID                 int64
 	UserName           string
 	FullName           string
 	Role               string
+	Phone              string
+	CustomerID         int64
+	HasCustomerID      bool
 	IsActive           bool
 	MustChangePassword bool
 	CreatedDate        string
@@ -25,12 +30,18 @@ type UserRecord struct {
 
 // UserInput is the create/edit form payload. Password is required on create
 // and optional on edit (empty = keep the existing password).
+// M6-2: Phone/CustomerID are pointers so "absent" can be told from
+// "clear": nil = leave unchanged; on update, Phone pointing at "" clears
+// the phone and CustomerID pointing at 0 unlinks the customer; on create
+// nil means "no phone / no link".
 type UserInput struct {
-	UserName string
-	Password string
-	FullName string
-	Role     string
-	IsActive bool
+	UserName   string
+	Password   string
+	FullName   string
+	Role       string
+	IsActive   bool
+	Phone      *string
+	CustomerID *int64
 }
 
 // PermissionSummary is one row of the per-role permissions summary.
@@ -64,6 +75,7 @@ var permissionCatalog = []struct{ Perm, Label string }{
 	{rbac.PermReceivePurchase, "استلام مشتريات"},
 	{rbac.PermManageVendors, "إدارة الموردين"},
 	{rbac.PermPayVendors, "دفع للموردين"},
+	{rbac.PermAddVendorBalance, "إضافة رصيد مورد"},
 	{rbac.PermViewReports, "عرض التقارير"},
 	{rbac.PermViewPaymentReport, "تقرير طرق الدفع"},
 	{rbac.PermViewCustomerReport, "تقرير عميل"},
@@ -114,12 +126,17 @@ func RolePermissionsSummary(role string) []PermissionSummary {
 func scanUserRecord(row *sql.Row) (UserRecord, error) {
 	var u UserRecord
 	var active, must int
-	err := row.Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &active, &must, &u.CreatedDate)
+	var custID sql.NullInt64
+	err := row.Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &u.Phone, &custID, &active, &must, &u.CreatedDate)
 	if err != nil {
 		return u, err
 	}
 	u.IsActive = active == 1
 	u.MustChangePassword = must == 1
+	if custID.Valid {
+		u.CustomerID = custID.Int64
+		u.HasCustomerID = true
+	}
 	return u, nil
 }
 
@@ -128,7 +145,8 @@ func (s *Store) ListUsers(ctx context.Context, user *auth.User) ([]UserRecord, e
 	if err := rbac.Require(user.Role, rbac.PermManageUsers); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(`SELECT UserID,UserName,FullName,Role,IsActive,MustChangePassword,
+	rows, err := s.DB.Query(`SELECT UserID,UserName,FullName,Role,COALESCE(Phone,''),
+		CustomerID,IsActive,MustChangePassword,
 		COALESCE(CreatedDate,'') FROM Users ORDER BY UserID`)
 	if err != nil {
 		return nil, err
@@ -138,11 +156,16 @@ func (s *Store) ListUsers(ctx context.Context, user *auth.User) ([]UserRecord, e
 	for rows.Next() {
 		var u UserRecord
 		var active, must int
-		if err := rows.Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &active, &must, &u.CreatedDate); err != nil {
+		var custID sql.NullInt64
+		if err := rows.Scan(&u.ID, &u.UserName, &u.FullName, &u.Role, &u.Phone, &custID, &active, &must, &u.CreatedDate); err != nil {
 			return nil, err
 		}
 		u.IsActive = active == 1
 		u.MustChangePassword = must == 1
+		if custID.Valid {
+			u.CustomerID = custID.Int64
+			u.HasCustomerID = true
+		}
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -154,7 +177,8 @@ func (s *Store) GetUser(ctx context.Context, user *auth.User, id int64) (UserRec
 	if err := rbac.Require(user.Role, rbac.PermManageUsers); err != nil {
 		return u, err
 	}
-	u, err := scanUserRecord(s.DB.QueryRow(`SELECT UserID,UserName,FullName,Role,IsActive,MustChangePassword,
+	u, err := scanUserRecord(s.DB.QueryRow(`SELECT UserID,UserName,FullName,Role,COALESCE(Phone,''),
+		CustomerID,IsActive,MustChangePassword,
 		COALESCE(CreatedDate,'') FROM Users WHERE UserID=?`, id))
 	if err == sql.ErrNoRows {
 		return u, errors.New("المستخدم غير موجود")
@@ -162,8 +186,58 @@ func (s *Store) GetUser(ctx context.Context, user *auth.User, id int64) (UserRec
 	return u, err
 }
 
+// normalizePhoneInput normalises an optional phone (M6-2, Python
+// services.py create_user/update_user): empty = no phone ("", nil);
+// otherwise auth.NormalizePhone (Python's error text, verbatim).
+func normalizePhoneInput(phone *string) (string, error) {
+	if phone == nil {
+		return "", nil
+	}
+	p := strings.TrimSpace(*phone)
+	if p == "" {
+		return "", nil
+	}
+	return auth.NormalizePhone(p)
+}
+
+// checkPhoneClashTx enforces Python's unique-among-ACTIVE rule: no other
+// ACTIVE user may hold the normalised phone (inactive duplicates are
+// allowed, exactly like services.py — the clash query filters IsActive=1).
+func checkPhoneClashTx(tx *sql.Tx, phone string, excludeID int64) error {
+	if phone == "" {
+		return nil
+	}
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM Users WHERE Phone=? AND IsActive=1 AND UserID<>?`,
+		phone, excludeID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return errors.New("رقم الهاتف مستخدم بالفعل")
+	}
+	return nil
+}
+
+// checkCustomerExistsTx enforces Python's "customer must exist" rule
+// (services.py: "العميل غير موجود"). No IsActive filter — Python checks
+// existence only.
+func checkCustomerExistsTx(tx *sql.Tx, customerID int64) error {
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM Customers WHERE CustomerID=?`, customerID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return errors.New("العميل غير موجود")
+	}
+	return nil
+}
+
 // CreateUser creates a user (admin). Username is required and unique;
-// password is required (min 4 chars); role must be one of the five roles.
+// password is required (min 4 chars); role must be one of the known roles
+// (staff five + "customer", the storefront account role — see validRole).
+// M6-2: an optional phone is normalised on write and must be unique among
+// ACTIVE users; an optional customer_id must reference an existing
+// Customers row.
 func (s *Store) CreateUser(ctx context.Context, user *auth.User, in UserInput) (int64, error) {
 	if err := rbac.Require(user.Role, rbac.PermManageUsers); err != nil {
 		return 0, err
@@ -179,8 +253,16 @@ func (s *Store) CreateUser(ctx context.Context, user *auth.User, in UserInput) (
 	if !validRole(in.Role) {
 		return 0, errors.New("الدور غير صحيح")
 	}
+	phone, err := normalizePhoneInput(in.Phone)
+	if err != nil {
+		return 0, err
+	}
+	var custID sql.NullInt64
+	if in.CustomerID != nil && *in.CustomerID != 0 {
+		custID = sql.NullInt64{Int64: *in.CustomerID, Valid: true}
+	}
 	var id int64
-	err := s.Tx(ctx, func(tx *sql.Tx) error {
+	err = s.Tx(ctx, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM Users WHERE UserName=?`, in.UserName).Scan(&n); err != nil {
 			return err
@@ -188,12 +270,20 @@ func (s *Store) CreateUser(ctx context.Context, user *auth.User, in UserInput) (
 		if n > 0 {
 			return errors.New("اسم المستخدم موجود مسبقًا")
 		}
+		if err := checkPhoneClashTx(tx, phone, 0); err != nil {
+			return err
+		}
+		if custID.Valid {
+			if err := checkCustomerExistsTx(tx, custID.Int64); err != nil {
+				return err
+			}
+		}
 		active := 0
 		if in.IsActive {
 			active = 1
 		}
-		res, err := tx.Exec(`INSERT INTO Users(UserName,Password,FullName,Role,IsActive,MustChangePassword,CreatedDate)
-			VALUES(?,?,?,?,?,0,?)`, in.UserName, auth.HashPassword(in.Password), in.FullName, in.Role, active, Today())
+		res, err := tx.Exec(`INSERT INTO Users(UserName,Password,FullName,Role,Phone,CustomerID,IsActive,MustChangePassword,CreatedDate)
+			VALUES(?,?,?,?,?,?,?,0,?)`, in.UserName, auth.HashPassword(in.Password), in.FullName, in.Role, phone, custID, active, Today())
 		if err != nil {
 			return err
 		}
@@ -211,7 +301,11 @@ func (s *Store) CreateUser(ctx context.Context, user *auth.User, in UserInput) (
 }
 
 // UpdateUser edits a user (admin). Username cannot change; an empty password
-// keeps the existing one.
+// keeps the existing one. M6-2: Phone/CustomerID follow the pointer
+// convention — nil leaves the field unchanged, Phone "" clears the phone,
+// CustomerID 0 unlinks the customer; a given phone is normalised and must
+// be unique among ACTIVE users (excluding this user), a given customer
+// must exist (Python services.py update_user).
 func (s *Store) UpdateUser(ctx context.Context, user *auth.User, id int64, in UserInput) error {
 	if err := rbac.Require(user.Role, rbac.PermManageUsers); err != nil {
 		return err
@@ -222,6 +316,16 @@ func (s *Store) UpdateUser(ctx context.Context, user *auth.User, id int64, in Us
 	}
 	if in.Password != "" && len(in.Password) < 4 {
 		return errors.New("كلمة المرور يجب أن تكون 4 أحرف على الأقل")
+	}
+	phoneSet := in.Phone != nil
+	phone, err := normalizePhoneInput(in.Phone)
+	if err != nil {
+		return err
+	}
+	custSet := in.CustomerID != nil
+	var custID sql.NullInt64
+	if custSet && *in.CustomerID != 0 {
+		custID = sql.NullInt64{Int64: *in.CustomerID, Valid: true}
 	}
 	return s.Tx(ctx, func(tx *sql.Tx) error {
 		var curRole string
@@ -241,22 +345,39 @@ func (s *Store) UpdateUser(ctx context.Context, user *auth.User, id int64, in Us
 				return errors.New("لا يمكن تعطيل أو تنزيل آخر مدير — يجب وجود مدير مفعّل واحد على الأقل")
 			}
 		}
+		if phoneSet {
+			if err := checkPhoneClashTx(tx, phone, id); err != nil {
+				return err
+			}
+		}
+		if custSet && custID.Valid {
+			if err := checkCustomerExistsTx(tx, custID.Int64); err != nil {
+				return err
+			}
+		}
 		active := 0
 		if in.IsActive {
 			active = 1
 		}
+		// M6-2: phone/customer updates are separate SETs so a nil
+		// pointer leaves the stored value untouched.
+		sets := `FullName=?,Role=?,IsActive=?`
+		args := []any{in.FullName, in.Role, active}
 		if in.Password != "" {
-			_, err := tx.Exec(`UPDATE Users SET Password=?,FullName=?,Role=?,IsActive=? WHERE UserID=?`,
-				auth.HashPassword(in.Password), in.FullName, in.Role, active, id)
-			if err != nil {
-				return err
-			}
-		} else {
-			_, err := tx.Exec(`UPDATE Users SET FullName=?,Role=?,IsActive=? WHERE UserID=?`,
-				in.FullName, in.Role, active, id)
-			if err != nil {
-				return err
-			}
+			sets = `Password=?,` + sets
+			args = append([]any{auth.HashPassword(in.Password)}, args...)
+		}
+		if phoneSet {
+			sets += `,Phone=?`
+			args = append(args, phone)
+		}
+		if custSet {
+			sets += `,CustomerID=?`
+			args = append(args, custID)
+		}
+		args = append(args, id)
+		if _, err := tx.Exec(`UPDATE Users SET `+sets+` WHERE UserID=?`, args...); err != nil {
+			return err
 		}
 		return AuditTx(tx, user.ID, user.UserName, "update_user", "users", nil, 0, 0, "",
 			fmt.Sprintf("تعديل مستخدم %d (%s)", id, rbac.RoleDisplayName(in.Role)))

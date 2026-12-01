@@ -386,11 +386,18 @@ func TestFix2_ListReturnsNeedsDoReturn(t *testing.T) {
 	cashier := b2TestUser(t, s, "fix2cash", "cashier")
 	// M-4: the list is no longer open to every logged-in role — it
 	// requires do_return, like the /returns page and /api/returns.
+	// M2-1 (jony ruling 2026-11-30): the cashier HOLDS do_return
+	// now, so the cashier CAN list returns.
 	if _, err := s.ListReturns(ctx, admin, "", ""); err != nil {
 		t.Fatalf("admin list: %v", err)
 	}
-	if _, err := s.ListReturns(ctx, cashier, "", ""); err == nil {
-		t.Fatal("cashier must not list returns without do_return")
+	if _, err := s.ListReturns(ctx, cashier, "", ""); err != nil {
+		t.Fatalf("cashier list (holds do_return since M2-1): %v", err)
+	}
+	// A role without do_return still may not list returns.
+	wh := b2TestUser(t, s, "fix2wh", "warehouse")
+	if _, err := s.ListReturns(ctx, wh, "", ""); err == nil {
+		t.Fatal("warehouse must not list returns without do_return")
 	}
 }
 
@@ -458,14 +465,16 @@ func fix18SaleInvoice(t *testing.T, s *Store, user *auth.User, shiftID, number i
 // not on TotalPrice (gross of the line promo). Expected refunds are
 // hand-computed from the sale-side allocation (AllocProRata on the
 // bases; the rounding remainder goes to the last positive-base line):
-//   (a) tea 2x800 promo 160 + sugar 1x1500 item-disc 500, inv disc
-//       200, net 2240: bases 1440/1000, shares 118/82 -> tea net
-//       1322 (661/unit), sugar net 918.
-//   (a3) tea 1x800 promo 400 (50%) + sugar 1x1500, inv disc 500,
-//       net 1400: bases 400/1500, shares 105/395 -> 295 / 1105.
-//   (a2) tea 2x800 promo 800 (50%) + sugar 1x1500 item-disc 500,
-//       inv disc 500, net 1300: bases 800/1000, shares 222/278 ->
-//       tea net 578 (289/unit).
+//
+//	(a) tea 2x800 promo 160 + sugar 1x1500 item-disc 500, inv disc
+//	    200, net 2240: bases 1440/1000, shares 118/82 -> tea net
+//	    1322 (661/unit), sugar net 918.
+//	(a3) tea 1x800 promo 400 (50%) + sugar 1x1500, inv disc 500,
+//	    net 1400: bases 400/1500, shares 105/395 -> 295 / 1105.
+//	(a2) tea 2x800 promo 800 (50%) + sugar 1x1500 item-disc 500,
+//	    inv disc 500, net 1300: bases 800/1000, shares 222/278 ->
+//	    tea net 578 (289/unit).
+//
 // On pre-fix code the refunds are 658/924, 227/1174, 246 — this test
 // FAILS on pre-fix code and PASSES post-fix.
 func TestFix18_ReturnPartialMultiLinePromoInvoiceDiscount(t *testing.T) {

@@ -12,17 +12,30 @@
 <h2>حسب المنتج</h2>
 <div class="table-wrap">
 <table>
-  <thead><tr><th>المنتج</th><th>عدد المرتجعات</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr></thead>
+  <thead><tr><th>المنتج</th><th>عدد المرتجعات</th><th>الكمية</th><th>تالف</th><th>سعر الوحدة</th><th>القيمة</th><th>الربح المفقود</th></tr></thead>
   <tbody>
   {{range .Data.Report.ByProduct}}
-    <tr><td>{{.ProductName}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{if avgApprox .TotalValue .Qty}}≈{{end}}{{egp (avgUnit .TotalValue .Qty)}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>
+    <tr><td>{{.ProductName}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{qty .DamagedQty}}</td><td class="num">{{if avgApprox .TotalValue .Qty}}≈{{end}}{{egp (avgUnit .TotalValue .Qty)}}</td><td class="num">{{egp .TotalValue}}</td><td class="num">{{egp .LostProfit}}</td></tr>
   {{else}}
-    <tr><td colspan="6">لا توجد بيانات</td></tr>
+    <tr><td colspan="7">لا توجد بيانات</td></tr>
   {{end}}
   </tbody>
 </table>
 </div>
 {{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
+<h2>حسب السبب</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>السبب</th><th>عدد المرتجعات</th><th>الكمية</th><th>القيمة</th></tr></thead>
+  <tbody>
+  {{range .Data.Report.ByReason}}
+    <tr><td>{{.Reason}}</td><td>{{.Count}}</td><td class="num">{{qty .Qty}}</td><td class="num">{{egp .TotalValue}}</td></tr>
+  {{else}}
+    <tr><td colspan="4">لا توجد بيانات</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
 <h2>حسب المستخدم</h2>
 <div class="table-wrap">
 <table>

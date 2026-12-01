@@ -1,0 +1,49 @@
+{{template "chrome-top" .}}
+<h1>المصروفات الإدارية</h1>
+<p class="hint">مصروف إداري سجلٌّ وليس حركة نقدية: لا يتطلب شيفتاً مفتوحاً، ولا يُخصم من رصيد الدرج، ولا يؤثر حذفه في أي رصيد. يظهر فقط في تحليل الربح (قبل المصروفات / بعد المصروفات).</p>
+
+<h2>تسجيل مصروف</h2>
+<form method="post" action="/admin-expenses" class="form inline">
+  <label>التاريخ <input type="date" name="expense_date" value="{{if .Data.ExpenseDate}}{{.Data.ExpenseDate}}{{else}}{{.Data.To}}{{end}}" required></label>
+  <label>الفئة <select name="category">
+    <option{{if eq .Data.Category "إيجار"}} selected{{end}}>إيجار</option><option{{if eq .Data.Category "كهرباء"}} selected{{end}}>كهرباء</option><option{{if eq .Data.Category "مياه"}} selected{{end}}>مياه</option><option{{if eq .Data.Category "صيانة"}} selected{{end}}>صيانة</option><option{{if eq .Data.Category "نقل"}} selected{{end}}>نقل</option><option{{if eq .Data.Category "أخرى"}} selected{{end}}>أخرى</option>
+  </select></label>
+  <label>فئة أخرى <input name="custom_category" placeholder="حدد فئة المصروف عند اختيار «أخرى»"{{if .Data.CustomCategory}} value="{{.Data.CustomCategory}}"{{end}}></label>
+  <label>البيان <input name="description" required{{if .Data.Description}} value="{{.Data.Description}}"{{end}}></label>
+  <label>المبلغ (ج.م) <input name="amount" required inputmode="decimal"{{if .Data.Amount}} value="{{.Data.Amount}}"{{end}}></label>
+  <button type="submit" class="btn btn-primary">{{template "icon-banknote"}} تسجيل المصروف</button>
+</form>
+
+<form method="get" action="/admin-expenses" class="form inline">
+  <label>من <input type="date" name="from" value="{{.Data.From}}"></label>
+  <label>إلى <input type="date" name="to" value="{{.Data.To}}"></label>
+  <button type="submit">عرض</button>
+  <a class="btn" href="/admin-expenses/export?from={{.Data.From}}&to={{.Data.To}}">{{template "icon-upload"}} تصدير CSV</a>
+</form>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>م</th><th>التاريخ</th><th>الفئة</th><th>البيان</th><th>المبلغ</th><th>المستخدم</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Expenses}}
+    <tr>
+      <td>{{.ID}}</td>
+      <td>{{.ExpenseDate}}</td>
+      <td>{{.Category}}</td>
+      <td>{{.Description}}</td>
+      <td class="num">{{egp .Amount}}</td>
+      <td>{{.UserName}}</td>
+      <td>
+        <form method="post" action="/admin-expenses/{{.ID}}/delete" class="form inline" data-confirm="هل تريد حذف هذا المصروف؟">
+          <button type="submit" class="btn">حذف</button>
+        </form>
+      </td>
+    </tr>
+  {{else}}
+    <tr><td colspan="7">لا توجد مصروفات إدارية في الفترة</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p>عدد المصروفات: {{.Data.Count}} — الإجمالي: {{egp .Data.Total}}{{range .Data.ByCategory}} — {{.Category}}: {{egp .Total}}{{end}}</p>
+{{template "chrome-bottom" .}}

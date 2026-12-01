@@ -42,6 +42,7 @@ set and a shared name would make every page render the same body. */}}
   {{if can .User "open_shift"}}<a href="/shifts"{{if eq .ActiveNav "shifts"}} class="active"{{end}}>الشيفت</a>{{end}}
   {{if can .User "do_return"}}<a href="/returns"{{if eq .ActiveNav "returns"}} class="active"{{end}}>المرتجعات</a>{{end}}
   {{if can .User "register_expense"}}<a href="/expenses"{{if eq .ActiveNav "expenses"}} class="active"{{end}}>المصروفات</a>{{end}}
+  {{if can .User "register_expense"}}<a href="/admin-expenses"{{if eq .ActiveNav "admin-expenses"}} class="active"{{end}}>المصروفات الإدارية</a>{{end}}
   {{if can .User "manage_promotions"}}<a href="/promotions"{{if eq .ActiveNav "promos"}} class="active"{{end}}>العروض</a>{{end}}
   {{if can .User "stocktake_count"}}<a href="/stocktake"{{if eq .ActiveNav "stocktake"}} class="active"{{end}}>الجرد</a>{{end}}
   {{if can .User "view_reports"}}<a href="/reports"{{if eq .ActiveNav "reports"}} class="active"{{end}}>التقارير</a>{{end}}

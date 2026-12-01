@@ -66,6 +66,11 @@ const (
 	PermManageVendors          = "manage_vendors"
 	PermCreateVendor           = "create_vendor"
 	PermPayVendors             = "pay_vendors"
+	// PermAddVendorBalance gates adding a pure book balance to a vendor
+	// (M3-1, Python add_vendor_balance, §15 row 92): Admin/Manager
+	// only — Manager == Admin via EffectiveRole, so only the Admin
+	// row carries it.
+	PermAddVendorBalance       = "add_vendor_balance"
 	PermViewVendorReports      = "view_vendor_reports"
 	PermViewReports            = "view_reports"
 	PermViewPaymentReport      = "view_payment_report"
@@ -130,6 +135,7 @@ var matrix = map[string]map[string]bool{
 		PermViewProducts: true, PermAddStock: true, PermAdjustStock: true,
 		PermViewStock: true, PermReceivePurchase: true, PermEditPurchasePrice: true,
 		PermManageVendors: true, PermCreateVendor: true, PermPayVendors: true,
+		PermAddVendorBalance: true,
 		PermViewVendorReports: true, PermViewReports: true, PermViewPaymentReport: true,
 		PermViewCustomerReport: true, PermViewProfitAnalysis: true, PermViewReturnAnalysis: true,
 		PermAccessDailyClose: true, PermAccessDashboard: true, PermShiftMonitor: true,
@@ -188,7 +194,10 @@ var matrix = map[string]map[string]bool{
 		PermChangeOwnPassword: true,
 		PermViewPayables:      true,
 		PermSettlePayable:     true, // jony 2026-11-24: cashier may settle payables, drawer-gated, recorded
-		PermStocktakeCount:    true,
+		// M2-1 (jony ruling 2026-11-30, Python returns SMART):
+		// the cashier CAN do returns too.
+		PermDoReturn:       true,
+		PermStocktakeCount: true,
 	},
 	RoleWarehouse: {
 		PermViewProducts: true, PermAddStock: true, PermAdjustStock: true,

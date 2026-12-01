@@ -83,6 +83,19 @@ func formMoney(r *http.Request, name string) (money.Cents, error) {
 	return money.ParseMoney(v)
 }
 
+// formMoneyExact is formMoney with the exact-decimal parse
+// (money.ParseMoneyExact): "100.250" is accepted as exactly 100.25,
+// while "10.005" is refused before it can be rounded. Used only by
+// the vendor add-balance form (M3-1, Python FIX ROUND 1 A-D4) — every
+// other money form keeps ParseMoney and its existing behaviour.
+func formMoneyExact(r *http.Request, name string) (money.Cents, error) {
+	v := strings.TrimSpace(r.FormValue(name))
+	if v == "" {
+		return 0, nil
+	}
+	return money.ParseMoneyExact(v)
+}
+
 func formQty(r *http.Request, name string) (money.Qty, error) {
 	v := strings.TrimSpace(r.FormValue(name))
 	if v == "" {

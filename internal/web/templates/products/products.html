@@ -23,7 +23,7 @@
   <tbody>
   {{range $p := index .Data "products"}}
     <tr{{if le $p.Quantity $p.MinQuantity}} class="low-stock"{{end}}>
-      <td><a href="/products/{{$p.ID}}">{{$p.Name}}</a>{{if $p.IsWeighted}} (وزني){{end}}{{if not $p.IsActive}} — معطّل{{end}}</td>
+      <td><a href="/products/{{$p.ID}}">{{$p.Name}}</a>{{if $p.IsWeighted}} (وزني){{end}}{{if $p.IsDemo}} (تجريبي){{end}}{{if not $p.IsActive}} — معطّل{{end}}</td>
       <td class="num">{{$p.Barcode}}</td>
       <td>{{$p.Category}}</td>
       {{if index $.Data "canViewProfit"}}<td class="num">{{egp $p.BuyPrice}}</td>{{end}}

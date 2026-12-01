@@ -171,6 +171,15 @@ func (s *Store) DeleteVendor(ctx context.Context, user *auth.User, id int64) err
 		if np > 0 {
 			return fmt.Errorf("لا يمكن حذف مورد لديه مدفوعات موردين مسجلة (%d دفعة)", np)
 		}
+		// M3-1: balance adjustments are part of the ledger too — a
+		// vendor with adjustment rows keeps its history.
+		var na int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM VendorBalanceAdjustments WHERE VendorID=?`, id).Scan(&na); err != nil {
+			return err
+		}
+		if na > 0 {
+			return fmt.Errorf("لا يمكن حذف مورد لديه إضافات رصيد مسجلة (%d إضافة)", na)
+		}
 		// FIX-2 L3: batches also reference the vendor now (ProductBatches
 		// has a VendorID FK); refuse with the same clear message instead
 		// of surfacing a raw FK error.
@@ -324,11 +333,31 @@ type VendorLedgerPayment struct {
 	Notes         string
 }
 
+// VendorLedgerMove is one chronological running-balance move of a vendor
+// ledger (M1-3). Kind is purchase | payment | payable_add |
+// payable_settle | payable_cancel | adjustment (M3-1). Debit raises what
+// the shop owes the vendor, Credit lowers it;
+// BalanceAfter is the running balance after this move.
+type VendorLedgerMove struct {
+	Date         string
+	Kind         string
+	Ref          string
+	Debit        money.Cents
+	Credit       money.Cents
+	BalanceAfter money.Cents
+	Notes        string
+}
+
 // VendorLedger is the per-vendor ledger: purchases + payments + balance.
 type VendorLedger struct {
 	Vendor    *Vendor
 	Purchases []*VendorLedgerPurchase
 	Payments  []*VendorLedgerPayment
+	// Moves is the chronological running-balance ledger (M1-3); its
+	// final BalanceAfter ends EXACTLY at Vendor.CurrentBalance.
+	// FinalBalance is that ending value (0 when there are no moves).
+	Moves        []*VendorLedgerMove
+	FinalBalance money.Cents
 }
 
 // VendorLedger builds the ledger for a vendor (V-04).
@@ -378,7 +407,21 @@ func (s *Store) VendorLedger(ctx context.Context, user *auth.User, id int64) (*V
 		p.BalanceAfter = money.Cents(after)
 		led.Payments = append(led.Payments, &p)
 	}
-	return led, prows.Err()
+	if err := prows.Err(); err != nil {
+		return nil, err
+	}
+	// Close before the moves query: the pool has MaxOpenConns(1),
+	// so querying while these rows are open would deadlock.
+	prows.Close()
+	// M1-3: chronological running-balance moves (purchases + payments +
+	// manual payables); the final move ends exactly at CurrentBalance.
+	moves, err := vendorLedgerMoves(s.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	led.Moves = moves
+	led.FinalBalance = vendorLedgerFinalBalance(moves)
+	return led, nil
 }
 
 // PurchaseLineInput is one line of a purchase invoice.
@@ -399,6 +442,26 @@ type PurchaseInput struct {
 	PaymentMethod string
 	DueDate       string // YYYY-MM-DD or ""
 	Notes         string
+	// PurchaseDate is the invoice's business date (M1-1): the date the
+	// user picked, YYYY-MM-DD. "" means today (default). A malformed
+	// date refuses the whole invoice — nothing is saved.
+	PurchaseDate string
+}
+
+// normalizePurchaseDate validates a purchase-invoice date: "" → today;
+// otherwise it must be a real YYYY-MM-DD calendar date (Python
+// _normalize_purchase_date). Stored as the plain date, matching the
+// column's existing YYYY-MM-DD values.
+func normalizePurchaseDate(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return Today(), nil
+	}
+	parsed, err := time.Parse("2006-01-02", s)
+	if err != nil || parsed.Format("2006-01-02") != s {
+		return "", errors.New("تاريخ فاتورة الشراء غير صحيح — استخدم الصيغة YYYY-MM-DD")
+	}
+	return s, nil
 }
 
 // Purchase is a saved purchase invoice header.
@@ -454,6 +517,12 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 	if err != nil {
 		return 0, "", err
 	}
+	// M1-1: the CHOSEN purchase date (validated up front — a bad date
+	// saves nothing); empty means today.
+	purchaseDate, err := normalizePurchaseDate(in.PurchaseDate)
+	if err != nil {
+		return 0, "", err
+	}
 	var total money.Cents
 	for i, ln := range in.Lines {
 		if ln.ProductID == 0 {
@@ -461,6 +530,11 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 		}
 		if ln.Qty <= 0 {
 			return 0, "", fmt.Errorf("سطر %d: الكمية وسعر الشراء يجب أن يكونا أكبر من صفر", i+1)
+		}
+		// M1-5: qty cap at the service layer — a purchase line holds
+		// at most 100000 units (money.MaxQty, 3 decimals, S-08).
+		if ln.Qty > money.MaxQty {
+			return 0, "", fmt.Errorf("سطر %d: الكمية تتجاوز الحد الأقصى المسموح (100000)", i+1)
 		}
 		if ln.PurchasePrice <= 0 {
 			return 0, "", fmt.Errorf("سطر %d: الكمية وسعر الشراء يجب أن يكونا أكبر من صفر", i+1)
@@ -498,7 +572,9 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 	remaining := total - in.Paid
 	var purchaseID int64
 	var invNo string
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	// M1-2: BEGIN IMMEDIATE — two concurrent purchases must not
+	// lost-update stock / the vendor balance.
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		// FIX-3 L7: sequential purchase numbers from NextPurchaseNumber
 		// (high-water mark in the posting tx) — timestamps could
 		// collide within a second.
@@ -525,8 +601,14 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 			}
 		}
 		now := Now()
-		res, err := tx.Exec(`INSERT INTO PurchaseInvoices(InvoiceNumber,VendorID,PurchaseDate,TotalAmount,PaidAmount,RemainingAmount,DueDate,PaymentMethod,UserID,UserName,ShiftID,Notes,IsCanceled)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?, ?,0)`, invNo, in.VendorID, Today(), int64(total), int64(in.Paid), int64(remaining),
+		// M1-1: store the CHOSEN date, not Today(). M1-3: freeze the
+		// at-purchase paid amount (PaidAtPurchase) for the ledger.
+		// F1B-F11: stamp CreatedAt with Now() — the ledger sorts
+		// purchase moves by creation time, like every other move
+		// kind, so a future-dated purchase can never sort after a
+		// same-day payment.
+		res, err := tx.Exec(`INSERT INTO PurchaseInvoices(InvoiceNumber,VendorID,PurchaseDate,CreatedAt,TotalAmount,PaidAmount,RemainingAmount,PaidAtPurchase,DueDate,PaymentMethod,UserID,UserName,ShiftID,Notes,IsCanceled)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`, invNo, in.VendorID, purchaseDate, now, int64(total), int64(in.Paid), int64(remaining), int64(in.Paid),
 			in.DueDate, method, user.ID, user.UserName, nullableShift(shiftID), strings.TrimSpace(in.Notes))
 		if err != nil {
 			return err
@@ -539,11 +621,19 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 		for _, ln := range in.Lines {
 			var prodName string
 			var curQty int64
-			if err := tx.QueryRow(`SELECT ProductName,Quantity FROM Products WHERE ProductID=?`, ln.ProductID).
-				Scan(&prodName, &curQty); err == sql.ErrNoRows {
+			var prodActive int
+			// M7-2 (Python services.py create_purchase_invoice L5): a
+			// purchase must not buy an INACTIVE product back into stock
+			// — the whole submission is refused with "المنتج غير موجود"
+			// and the tx rolls back, so nothing is saved.
+			if err := tx.QueryRow(`SELECT ProductName,Quantity,IsActive FROM Products WHERE ProductID=?`, ln.ProductID).
+				Scan(&prodName, &curQty, &prodActive); err == sql.ErrNoRows {
 				return fmt.Errorf("الصنف رقم %d غير موجود", ln.ProductID)
 			} else if err != nil {
 				return err
+			}
+			if prodActive != 1 {
+				return errors.New("المنتج غير موجود")
 			}
 			lineTotal, err := money.MulQty(ln.PurchasePrice, ln.Qty)
 			if err != nil {
@@ -598,7 +688,21 @@ func (s *Store) CreatePurchase(ctx context.Context, user *auth.User, in Purchase
 				}
 			}
 		}
-		if _, err := tx.Exec(`UPDATE Vendors SET CurrentBalance=CurrentBalance+? WHERE VendorID=?`, int64(remaining), in.VendorID); err != nil {
+		// FX-B #5: never add to the balance with raw SQL — a
+		// near-MaxInt64 balance + remaining wraps through the driver
+		// into a REAL and bricks the vendor for every later int64
+		// read. adjustVendorBalanceTx reads in-tx and refuses on
+		// overflow (AddChecked → Arabic ErrOverflow). A stored
+		// balance that is ALREADY negative is corrupt state: refuse
+		// loudly instead of silently clamping it into a purchase.
+		var curBal int64
+		if err := tx.QueryRow(`SELECT CurrentBalance FROM Vendors WHERE VendorID=?`, in.VendorID).Scan(&curBal); err != nil {
+			return err
+		}
+		if curBal < 0 {
+			return errors.New("رصيد المورد الحالي سالب — لا يمكن إضافة فاتورة شراء قبل تصحيح الرصيد")
+		}
+		if _, err := adjustVendorBalanceTx(tx, in.VendorID, money.Cents(remaining)); err != nil {
 			return err
 		}
 		if method == "Cash" && in.Paid > 0 {
@@ -680,7 +784,8 @@ func (s *Store) PayVendor(ctx context.Context, user *auth.User, vendorID int64, 
 		return 0, err
 	}
 	var balanceAfter money.Cents
-	err = s.Tx(ctx, func(tx *sql.Tx) error {
+	// M1-2: BEGIN IMMEDIATE — a vendor payment is a money mutation.
+	err = s.TxImmediate(ctx, func(tx *sql.Tx) error {
 		var vendorName string
 		var balance int64
 		if err := tx.QueryRow(`SELECT VendorName,CurrentBalance FROM Vendors WHERE VendorID=?`, vendorID).
@@ -731,17 +836,32 @@ func (s *Store) PayVendor(ctx context.Context, user *auth.User, vendorID int64, 
 			balanceAfter = 0
 		}
 		now := Now()
-		if _, err := tx.Exec(`INSERT INTO VendorPayments(VendorID,PurchaseID,Amount,PaymentMethod,PaymentDate,UserID,UserName,ShiftID,BalanceBefore,BalanceAfter,Notes)
+		payRes, err := tx.Exec(`INSERT INTO VendorPayments(VendorID,PurchaseID,Amount,PaymentMethod,PaymentDate,UserID,UserName,ShiftID,BalanceBefore,BalanceAfter,Notes)
 			VALUES(?,?,?,?,?,?,?, ?,?,?,?)`, vendorID, nullablePurchase(purchaseID), int64(amount), method, now,
-			user.ID, user.UserName, nullableShift(shiftID), balance, int64(balanceAfter), strings.TrimSpace(notes)); err != nil {
+			user.ID, user.UserName, nullableShift(shiftID), balance, int64(balanceAfter), strings.TrimSpace(notes))
+		if err != nil {
+			return err
+		}
+		paymentID, err := payRes.LastInsertId()
+		if err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE Vendors SET CurrentBalance=? WHERE VendorID=?`, int64(balanceAfter), vendorID); err != nil {
 			return err
 		}
+		// M1-3: a GENERAL payment allocates oldest-first — first to
+		// open purchase invoices, then any leftover spills onto open
+		// vendor payables (one PayablePayments row per allocation).
+		// A bound payment is fully absorbed by its own invoice.
+		var allocs []string
 		if purchaseID != 0 {
 			if _, err := tx.Exec(`UPDATE PurchaseInvoices SET RemainingAmount=RemainingAmount-?, PaidAmount=PaidAmount+? WHERE PurchaseID=?`,
 				int64(amount), int64(amount), purchaseID); err != nil {
+				return err
+			}
+		} else {
+			allocs, err = allocateVendorPaymentTx(tx, user.ID, user.UserName, vendorID, paymentID, amount, method, shiftID)
+			if err != nil {
 				return err
 			}
 		}
@@ -756,9 +876,15 @@ func (s *Store) PayVendor(ctx context.Context, user *auth.User, vendorID int64, 
 		if method == "Cash" {
 			action = "سداد مورد نقدي"
 		}
+		// Spillover allocations are named in this single audit row
+		// (one audit row per user action — Python SPEC decision 5).
+		allocNote := ""
+		if len(allocs) > 0 {
+			allocNote = " — تخصيص مستحقات: " + strings.Join(allocs, "، ")
+		}
 		return AuditTx(tx, user.ID, user.UserName, action, "vendors", nil, 0, 0, "",
-			fmt.Sprintf("سداد مورد %s — %s (%s) — الرصيد قبل %s — بعد %s",
-				vendorName, money.FormatEGP(amount), method, money.FormatEGP(money.Cents(balance)), money.FormatEGP(balanceAfter)))
+			fmt.Sprintf("سداد مورد %s — %s (%s) — الرصيد قبل %s — بعد %s%s",
+				vendorName, money.FormatEGP(amount), method, money.FormatEGP(money.Cents(balance)), money.FormatEGP(balanceAfter), allocNote))
 	})
 	if err != nil {
 		return 0, err

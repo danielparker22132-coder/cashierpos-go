@@ -44,7 +44,7 @@
   <tbody>
   {{range .Data.Ledger.Payments}}
     <tr>
-      <td class="num">{{.Date}}</td>
+      <td class="num">{{ledgerTime .Date}}</td>
       {{if index $.Data "canViewProfit"}}<td class="num">{{egp .Amount}}</td>{{end}}
       <td>{{payMethodAr .Method}}</td>
       {{if index $.Data "canViewProfit"}}<td class="num">{{egp .BalanceBefore}}</td>
@@ -53,6 +53,31 @@
     </tr>
   {{else}}
     <tr><td colspan="{{if index .Data "canViewProfit"}}6{{else}}3{{end}}">لا توجد مدفوعات</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{/* M3-2: the ONE chronological ledger (M1-3 Moves) — purchases,
+   payments, manual payables AND balance adjustments in one running
+   balance that ends exactly at CurrentBalance. Money columns gated
+   on canViewProfit like the payments table above. */}}
+<h2>كشف الحساب</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th>{{if index .Data "canViewProfit"}}<th>مدين</th><th>دائن</th><th>الرصيد بعد</th>{{end}}<th>ملاحظات</th></tr></thead>
+  <tbody>
+  {{range .Data.Ledger.Moves}}
+    <tr>
+      <td class="num">{{ledgerTime .Date}}</td>
+      <td>{{vendorLedgerKindAr .Kind}}</td>
+      <td>{{.Ref}}</td>
+      {{if index $.Data "canViewProfit"}}<td class="num">{{egp .Debit}}</td>
+      <td class="num">{{egp .Credit}}</td>
+      <td class="num">{{egp .BalanceAfter}}</td>{{end}}
+      <td>{{.Notes}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="{{if index .Data "canViewProfit"}}7{{else}}4{{end}}">لا توجد حركات</td></tr>
   {{end}}
   </tbody>
 </table>

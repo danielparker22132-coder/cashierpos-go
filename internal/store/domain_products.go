@@ -48,6 +48,7 @@ type Product struct {
 	ScaleEnabled        bool
 	ScalePrefixOverride string
 	IsActive            bool
+	IsDemo              bool   // M8: demo seed row (Python Products.IsDemo) — shown marked in staff lists, never in the public catalog
 	ImageURL            string // optional public product photo URL (Lane B, D2); "" = no image, never a fallback
 	CreatedDate         string
 }
@@ -122,12 +123,12 @@ type ScaleDecode struct {
 func scanProduct(row *sql.Row) (*Product, error) {
 	var p Product
 	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, imageURL, created sql.NullString
-	var isExp, isW, scaleEn, isActive int
+	var isExp, isW, scaleEn, isActive, isDemo int
 	err := row.Scan(&p.ID, &barcode, &p.Name, &category, &supplier,
 		&p.BuyPrice, &p.RetailPrice, &p.WholesalePrice, &p.BulkPrice,
 		&p.Quantity, &p.MinQuantity, &unit, &expiry, &batch,
 		&p.ExpiryAlertDays, &isExp, &isW, &plu, &p.PricePerKg,
-		&scaleType, &scaleEn, &scalePrefix, &isActive, &imageURL, &created)
+		&scaleType, &scaleEn, &scalePrefix, &isActive, &isDemo, &imageURL, &created)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +145,7 @@ func scanProduct(row *sql.Row) (*Product, error) {
 	p.ScaleEnabled = scaleEn == 1
 	p.ScalePrefixOverride = scalePrefix.String
 	p.IsActive = isActive == 1
+	p.IsDemo = isDemo == 1
 	p.ImageURL = imageURL.String
 	p.CreatedDate = created.String
 	return &p, nil
@@ -152,12 +154,12 @@ func scanProduct(row *sql.Row) (*Product, error) {
 func scanProductRows(rows *sql.Rows) (*Product, error) {
 	var p Product
 	var barcode, category, supplier, unit, expiry, batch, plu, scaleType, scalePrefix, imageURL, created sql.NullString
-	var isExp, isW, scaleEn, isActive int
+	var isExp, isW, scaleEn, isActive, isDemo int
 	err := rows.Scan(&p.ID, &barcode, &p.Name, &category, &supplier,
 		&p.BuyPrice, &p.RetailPrice, &p.WholesalePrice, &p.BulkPrice,
 		&p.Quantity, &p.MinQuantity, &unit, &expiry, &batch,
 		&p.ExpiryAlertDays, &isExp, &isW, &plu, &p.PricePerKg,
-		&scaleType, &scaleEn, &scalePrefix, &isActive, &imageURL, &created)
+		&scaleType, &scaleEn, &scalePrefix, &isActive, &isDemo, &imageURL, &created)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +176,7 @@ func scanProductRows(rows *sql.Rows) (*Product, error) {
 	p.ScaleEnabled = scaleEn == 1
 	p.ScalePrefixOverride = scalePrefix.String
 	p.IsActive = isActive == 1
+	p.IsDemo = isDemo == 1
 	p.ImageURL = imageURL.String
 	p.CreatedDate = created.String
 	return &p, nil
@@ -182,7 +185,7 @@ func scanProductRows(rows *sql.Rows) (*Product, error) {
 const productColumns = `ProductID,Barcode,ProductName,Category,Supplier,BuyPrice,
 	RetailPrice,WholesalePrice,BulkPrice,Quantity,MinQuantity,Unit,ExpiryDate,
 	BatchNumber,ExpiryAlertDays,IsExpiryTracked,IsWeighted,ScalePLU,PricePerKg,
-	ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,ImageURL,CreatedDate`
+	ScaleBarcodeType,ScaleEnabled,ScalePrefixOverride,IsActive,IsDemo,ImageURL,CreatedDate`
 
 func loadProductTx(tx *sql.Tx, id int64) (*Product, error) {
 	p, err := scanProduct(tx.QueryRow(`SELECT `+productColumns+` FROM Products WHERE ProductID=?`, id))

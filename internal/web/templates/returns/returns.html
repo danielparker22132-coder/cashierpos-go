@@ -4,37 +4,73 @@
 
 <h2>مرتجع جزئي</h2>
 <form method="post" action="/returns" class="form">
-  <label>رقم الفاتورة (InvoiceID) <input name="invoice_id" required inputmode="numeric"></label>
-  <label>سبب المرتجع <input name="reason" required></label>
+  {{/* FX-I (L-C): the from/to filter travels with the POST — the
+     action carries no query string, and the preview button submits
+     to /returns/preview via formaction, so hidden inputs (not an
+     action query) are what survives either submit button. The error
+     and preview renders read them back via returnsFilterFromForm. */}}
+  <input type="hidden" name="from" value="{{.Data.From}}">
+  <input type="hidden" name="to" value="{{.Data.To}}">
+  <label>رقم الفاتورة (InvoiceID) <input name="invoice_id" required inputmode="numeric"{{if .Data.InvoiceID}} value="{{.Data.InvoiceID}}"{{end}}></label>
+  <label>سبب المرتجع <input name="reason" required{{if .Data.Reason}} value="{{.Data.Reason}}"{{end}}></label>
   <label>طريقة دفع المرتجع
     <select name="method">
-      <option value="Cash">كاش</option>
-      <option value="Visa">فيزا</option>
-      <option value="Vodafone Cash">فودافون كاش</option>
+      <option value="Cash"{{if eq .Data.Method "Cash"}} selected{{end}}>كاش</option>
+      <option value="Visa"{{if eq .Data.Method "Visa"}} selected{{end}}>فيزا</option>
+      <option value="Vodafone Cash"{{if eq .Data.Method "Vodafone Cash"}} selected{{end}}>فودافون كاش</option>
+    </select>
+  </label>
+  <label>حالة المرتجع
+    <select name="condition">
+      <option value="good"{{if eq .Data.Condition "good"}} selected{{end}}>سليم — يُعاد للمخزون القابل للبيع</option>
+      <option value="damaged"{{if eq .Data.Condition "damaged"}} selected{{end}}>تالف — لا يُعاد للمخزون القابل للبيع</option>
     </select>
   </label>
   <div class="table-wrap">
   <table>
     <thead><tr><th>رقم المنتج</th><th>الكمية</th></tr></thead>
     <tbody>
+      {{range .Data.PreviewLines}}
+      <tr><td><input name="product_id" inputmode="numeric"{{if .ProductID}} value="{{.ProductID}}"{{end}}></td><td><input name="qty" inputmode="decimal"{{if .Qty}} value="{{.Qty}}"{{end}}></td></tr>
+      {{else}}
       <tr><td><input name="product_id" inputmode="numeric"></td><td><input name="qty" inputmode="decimal" placeholder="مثال: 1"></td></tr>
       <tr><td><input name="product_id" inputmode="numeric"></td><td><input name="qty" inputmode="decimal"></td></tr>
       <tr><td><input name="product_id" inputmode="numeric"></td><td><input name="qty" inputmode="decimal"></td></tr>
+      {{end}}
     </tbody>
   </table>
   </div>
   <button type="submit" class="btn btn-primary">{{template "icon-undo"}} تنفيذ المرتجع</button>
+  <button type="submit" formaction="/returns/preview" class="btn">معاينة قبل التنفيذ</button>
 </form>
+
+{{if .Data.Preview}}{{with .Data.Preview}}
+<h2>معاينة المرتجع — فاتورة {{.InvoiceNumber}}</h2>
+<p>قيمة المرتجع: {{egp .TotalRefund}} | خُصم من مديونية العميل: {{egp .DebtReduction}} | المدفوع نقداً: {{egp .CashRefund}} | غير نقدي: {{egp .NonCashRefund}} | تأثير المرتجع على الربح: {{egp .ProfitImpact}}</p>
+{{if and (gt .PaidOut 0) (not .ShiftOpen)}}<p class="error">لا يمكن تنفيذ هذا المرتجع الآن — لا يوجد شيفت مفتوح لتسجيل المبلغ المدفوع. افتح شيفت أولًا.</p>{{end}}
+{{if .DebtAllocations}}<p>خُصم من: {{range .DebtAllocations}}فاتورة {{.InvoiceNumber}}: {{egp .Amount}}؛ {{end}}</p>{{end}}
+{{if .VoidedFree}}<p>وحدات مجانية مستردة: {{range .VoidedFree}}{{.ProductName}} ×{{qty .Qty}} (عرض {{.OfferName}})؛ {{end}}</p>{{end}}
+<p class="hint">المعاينة لا تنفّذ شيئاً — راجع الأرقام ثم اضغط «تنفيذ المرتجع».</p>
+{{end}}{{end}}
 
 <h2>مرتجع كامل</h2>
 <form method="post" action="/returns/all" class="form inline" data-confirm="سيتم إرجاع كل الكميات المتاحة في الفاتورة. متابعة؟">
-  <label>رقم الفاتورة (InvoiceID) <input name="invoice_id" required inputmode="numeric"></label>
-  <label>سبب المرتجع <input name="reason" required></label>
+  {{/* FX-I (L-C): same hidden filter carry-through as the partial form. */}}
+  <input type="hidden" name="from" value="{{.Data.From}}">
+  <input type="hidden" name="to" value="{{.Data.To}}">
+  <label>رقم الفاتورة (InvoiceID) <input name="invoice_id" required inputmode="numeric"{{if .Data.InvoiceID}} value="{{.Data.InvoiceID}}"{{end}}></label>
+  <label>سبب المرتجع <input name="reason" required{{if .Data.Reason}} value="{{.Data.Reason}}"{{end}}></label>
   <label>طريقة دفع المرتجع
     <select name="method">
-      <option value="Cash">كاش</option>
-      <option value="Visa">فيزا</option>
-      <option value="Vodafone Cash">فودافون كاش</option>
+      <option value="Cash"{{if eq .Data.Method "Cash"}} selected{{end}}>كاش</option>
+      <option value="Visa"{{if eq .Data.Method "Visa"}} selected{{end}}>فيزا</option>
+      <option value="Vodafone Cash"{{if eq .Data.Method "Vodafone Cash"}} selected{{end}}>فودافون كاش</option>
+    </select>
+  </label>
+  <label>حالة المرتجع
+    <select name="condition">
+      <option value="good"{{if eq .Data.Condition "good"}} selected{{end}}>سليم — يُعاد للمخزون القابل للبيع</option>
+      <option value="damaged"{{if eq .Data.Condition "damaged"}} selected{{end}}>تالف — لا يُعاد للمخزون القابل للبيع</option>
     </select>
   </label>
   <button type="submit" class="btn btn-primary">{{template "icon-undo"}} إرجاع الكل</button>
@@ -49,7 +85,7 @@
 {{$hasApprox := false}}{{range .Data.Returns}}{{if approxReturn .UnitPrice .Qty .TotalRefund}}{{$hasApprox = true}}{{end}}{{end}}
 <div class="table-wrap">
 <table>
-  <thead><tr><th>رقم المرتجع</th><th>الفاتورة</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>قيمة المرتجع</th><th>مجاني مسترد</th><th>السبب</th><th>المستخدم</th><th>التاريخ</th><th>طريقة الدفع</th></tr></thead>
+  <thead><tr><th>رقم المرتجع</th><th>الفاتورة</th><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>قيمة المرتجع</th><th>مجاني مسترد</th><th>الحالة</th><th>السبب</th><th>المستخدم</th><th>التاريخ</th><th>طريقة الدفع</th></tr></thead>
   <tbody>
   {{range .Data.Returns}}
     <tr>
@@ -60,17 +96,18 @@
       <td class="num">{{if approxReturn .UnitPrice .Qty .TotalRefund}}≈{{end}}{{egp .UnitPrice}}</td>
       <td class="num">{{egp .TotalRefund}}</td>
       <td class="num">{{if gt .VoidedFreeQty 0}}{{qty .VoidedFreeQty}} ({{egp .VoidedFreeCost}}){{else}}—{{end}}</td>
+      <td>{{if eq .Condition "damaged"}}تالف{{else}}سليم{{end}}</td>
       <td>{{.Reason}}</td>
       <td>{{.UserName}}</td>
-      <td>{{.ReturnDate}}</td>
+      <td>{{ledgerTime .ReturnDate}}</td>
       <td>{{payMethodAr .ReturnPaymentMethod}}</td>
     </tr>
   {{else}}
-    <tr><td colspan="11">لا توجد مرتجعات في الفترة</td></tr>
+    <tr><td colspan="12">لا توجد مرتجعات في الفترة</td></tr>
   {{end}}
   </tbody>
 </table>
 </div>
 {{if $hasApprox}}<p class="hint">≈ سعر وحدة متوسط تقريبي لا يضرب بدقة في الكمية</p>{{end}}
-<p><a class="btn" href="/returns/analysis">{{template "icon-chart"}} تحليلات المرتجعات</a></p>
+<p><a class="btn" href="/returns/analysis">{{template "icon-chart"}} تحليلات المرتجعات</a> <a class="btn" href="/returns/damaged">المخزون التالف</a></p>
 {{template "chrome-bottom" .}}

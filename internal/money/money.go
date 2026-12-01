@@ -108,6 +108,70 @@ func ParseMoney(s string) (Cents, error) {
 	return c, nil
 }
 
+// ParseMoneyExact parses a user-entered decimal amount (e.g. "12.50")
+// into cents, EXACTLY: the fractional part is normalised (trailing
+// zeros stripped) BEFORE the 2-decimal-place check, so "100.250" is
+// accepted as exactly 100.25 while "10.005" is still refused — the
+// sub-piastre check runs before any quantization (Python
+// add_vendor_balance, FIX ROUND 1 A-D4/A-D5). Unlike ParseMoney this
+// never goes through float64: the digits are converted directly, so
+// no binary-float rounding can move a piastre. Negative amounts and
+// non-numeric input are refused, as in ParseMoney.
+func ParseMoneyExact(s string) (Cents, error) {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "ج.م", ""))
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, errors.New("المبلغ مطلوب")
+	}
+	neg := false
+	if strings.HasPrefix(s, "-") {
+		neg = true
+		s = s[1:]
+	} else if strings.HasPrefix(s, "+") {
+		s = s[1:]
+	}
+	if s == "" {
+		return 0, errors.New("مبلغ غير صحيح")
+	}
+	intPart, fracPart := s, ""
+	if i := strings.Index(s, "."); i >= 0 {
+		intPart, fracPart = s[:i], s[i+1:]
+		if strings.Contains(fracPart, ".") {
+			return 0, errors.New("مبلغ غير صحيح")
+		}
+	}
+	// Normalise BEFORE counting: trailing zeros are not decimal places.
+	fracPart = strings.TrimRight(fracPart, "0")
+	if len(fracPart) > 2 {
+		return 0, errors.New("المبلغ بحد أقصى خانتين عشريتين")
+	}
+	// At least one digit must be present (a bare "." is not an amount).
+	if strings.Trim(intPart+fracPart, "0123456789") != "" || intPart+fracPart == "" {
+		return 0, errors.New("مبلغ غير صحيح")
+	}
+	if intPart == "" {
+		intPart = "0"
+	}
+	for len(fracPart) < 2 {
+		fracPart += "0"
+	}
+	digits := strings.TrimLeft(intPart+fracPart, "0")
+	if digits == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, ErrOverflow
+	}
+	if neg {
+		if v == 0 {
+			return 0, nil
+		}
+		return 0, errors.New("المبلغ لا يمكن أن يكون سالباً")
+	}
+	return Cents(v), nil
+}
+
 // ParseQty parses a quantity with at most 3 decimal places into milliunits.
 func ParseQty(s string) (Qty, error) {
 	s = strings.TrimSpace(s)

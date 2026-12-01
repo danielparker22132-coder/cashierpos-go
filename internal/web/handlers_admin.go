@@ -18,6 +18,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,6 +76,11 @@ func (s *Server) registerAdminRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /settings/cloud", s.RequirePerm(rbac.PermBackup, s.handleSettingsCloud))
 	m.HandleFunc("POST /settings/monitor", s.RequirePerm(rbac.PermManageMonitor, s.handleSettingsMonitor))
 	m.HandleFunc("POST /settings/reset", s.RequirePerm(rbac.PermResetDB, s.handleSettingsReset))
+	// M8: demo data — manual Settings actions only (Python
+	// settings.py load_demo / clear_demo; the real catalog starts
+	// EMPTY, demo is never auto-seeded). Same gate as the page.
+	m.HandleFunc("POST /settings/demo/seed", s.RequirePerm(rbac.PermAccessSettings, s.handleSettingsDemoSeed))
+	m.HandleFunc("POST /settings/demo/clear", s.RequirePerm(rbac.PermAccessSettings, s.handleSettingsDemoClear))
 
 	// --- Backup ---
 	m.HandleFunc("GET /backup", s.RequirePerm(rbac.PermBackup, s.handleBackupList))
@@ -201,7 +207,7 @@ func adminErrZeroData(tmpl string) any {
 	case "users_list.html":
 		return []store.UserRecord{}
 	case "users_form.html":
-		return userFormData{Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse"}}
+		return userFormData{Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse", "customer"}}
 	case "users_permissions.html":
 		return struct {
 			User    store.UserRecord
@@ -537,7 +543,7 @@ type userFormData struct {
 
 func (s *Server) handleUserForm(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
-	data := userFormData{IsNew: true, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse"}, User: store.UserRecord{Role: "cashier", IsActive: true}}
+	data := userFormData{IsNew: true, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse", "customer"}, User: store.UserRecord{Role: "cashier", IsActive: true}}
 	if idStr := r.PathValue("id"); idStr != "" {
 		id, err := pathID(r, "id")
 		if err != nil {
@@ -563,14 +569,41 @@ func userInputFromForm(r *http.Request, isNew bool) store.UserInput {
 		Role:     strings.TrimSpace(r.FormValue("role")),
 		IsActive: r.FormValue("is_active") == "1",
 	}
-	_ = isNew
+	// M6-2: phone + linked customer. On create an empty phone / empty
+	// customer means "none" (nil); on update the fields are always sent,
+	// so empty phone clears it and empty customer unlinks it (the
+	// pointer convention in store.UserInput).
+	phone := strings.TrimSpace(r.FormValue("phone"))
+	if isNew {
+		if phone != "" {
+			in.Phone = &phone
+		}
+	} else {
+		in.Phone = &phone
+	}
+	custRaw := strings.TrimSpace(r.FormValue("customer_id"))
+	if isNew {
+		if custRaw != "" {
+			if id, err := strconv.ParseInt(custRaw, 10, 64); err == nil {
+				in.CustomerID = &id
+			}
+		}
+	} else {
+		var cid int64
+		if custRaw != "" {
+			if id, err := strconv.ParseInt(custRaw, 10, 64); err == nil {
+				cid = id
+			}
+		}
+		in.CustomerID = &cid
+	}
 	return in
 }
 
 func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
 	if _, err := s.Store.CreateUser(r.Context(), u, userInputFromForm(r, true)); err != nil {
-		s.renderAdminErr(w, r, "users_form.html", Page{Title: "مستخدم جديد", Data: userFormData{IsNew: true, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse"}}}, err)
+		s.renderAdminErr(w, r, "users_form.html", Page{Title: "مستخدم جديد", Data: userFormData{IsNew: true, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse", "customer"}}}, err)
 		return
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
@@ -585,7 +618,7 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.Store.UpdateUser(r.Context(), u, id, userInputFromForm(r, false)); err != nil {
 		rec, _ := s.Store.GetUser(r.Context(), u, id)
-		s.renderAdminErr(w, r, "users_form.html", Page{Title: "تعديل مستخدم", Data: userFormData{IsNew: false, User: rec, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse"}}}, err)
+		s.renderAdminErr(w, r, "users_form.html", Page{Title: "تعديل مستخدم", Data: userFormData{IsNew: false, User: rec, Roles: []string{"admin", "manager", "cashier", "supervisor", "warehouse", "customer"}}}, err)
 		return
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
@@ -627,22 +660,33 @@ type settingsView struct {
 	Profile      store.StoreProfile
 	AutoLock     int
 	DarkMode     bool
-	Zones        []store.DeliveryZone
-	Scale        store.ScaleSettings
-	Cloud        store.CloudBackupSettings
-	Thresholds   store.MonitorThresholds
-	ScaleTest    *store.ScaleDecode
-	ScaleTestErr string
+	// M4-2: admin auto-close toggle (default ON, AppSettings key
+	// auto_close_stale_shifts — Python auto_close_stale_shifts_enabled).
+	AutoCloseStale bool
+	Zones          []store.DeliveryZone
+	Scale          store.ScaleSettings
+	Cloud          store.CloudBackupSettings
+	Thresholds     store.MonitorThresholds
+	ScaleTest      *store.ScaleDecode
+	ScaleTestErr   string
+	// M8: how many demo rows currently exist (IsDemo=1).
+	Demo store.DemoCounts
 }
 
 func (s *Server) settingsData(r *http.Request) (settingsView, error) {
 	u := CurrentUser(r)
 	v := settingsView{
-		Profile:  s.Store.GetStoreProfile(),
-		AutoLock: s.Store.GetAutoLockMinutes(),
-		DarkMode: s.Store.GetDarkMode(),
-		Zones:    s.Store.GetDeliveryZones(),
-		Cloud:    s.Store.GetCloudBackupSettings(),
+		Profile:        s.Store.GetStoreProfile(),
+		AutoLock:       s.Store.GetAutoLockMinutes(),
+		DarkMode:       s.Store.GetDarkMode(),
+		AutoCloseStale: s.Store.AutoCloseStaleShiftsEnabled(),
+		Zones:          s.Store.GetDeliveryZones(),
+		Cloud:          s.Store.GetCloudBackupSettings(),
+	}
+	// M8: demo counts for the Settings demo section (best effort —
+	// the page must stay usable if the count fails).
+	if dc, err := s.Store.DemoCounts(r.Context()); err == nil {
+		v.Demo = dc
 	}
 	scale, err := s.Store.GetScaleSettings(r.Context())
 	if err != nil {
@@ -695,6 +739,13 @@ func (s *Server) handleSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.SetDarkMode(r.Context(), u, r.FormValue("dark_mode") == "1"); err != nil {
+		s.settingsReload(w, r, "", err)
+		return
+	}
+	// M4-2: admin auto-close toggle (default ON). Respect it in both
+	// the global sweep and the per-user rollover; the manual sweep
+	// bypasses it.
+	if err := s.Store.SetAutoCloseStaleShifts(r.Context(), u, r.FormValue("auto_close_stale_shifts") == "1"); err != nil {
 		s.settingsReload(w, r, "", err)
 		return
 	}
@@ -823,6 +874,31 @@ func (s *Server) handleSettingsReset(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
+// M8: seed the demo products/customers (Python settings.py load_demo —
+// manual button only, never automatic; idempotent).
+func (s *Server) handleSettingsDemoSeed(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	c, err := s.Store.SeedDemo(r.Context(), u)
+	if err != nil {
+		s.settingsReload(w, r, "", err)
+		return
+	}
+	s.settingsReload(w, r, fmt.Sprintf("تم تحميل البيانات التجريبية — منتجات: %d، عملاء: %d", c.Products, c.Customers), nil)
+}
+
+// M8: delete demo rows only (Python settings.py clear_demo — asks for
+// confirmation first; here the typed word in the form, same idiom as
+// the reset action on this page).
+func (s *Server) handleSettingsDemoClear(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	c, err := s.Store.ClearDemo(r.Context(), u, strings.TrimSpace(r.FormValue("confirm")))
+	if err != nil {
+		s.settingsReload(w, r, "", err)
+		return
+	}
+	s.settingsReload(w, r, fmt.Sprintf("تم حذف البيانات التجريبية — منتجات: %d، عملاء: %d", c.Products, c.Customers), nil)
+}
+
 // --- Backup ---
 
 func (s *Server) handleBackupList(w http.ResponseWriter, r *http.Request) {
@@ -905,6 +981,23 @@ type reportView struct {
 	Payment   *store.PaymentReport
 	Customer  *store.CustomerReport
 	Returns   *store.ReturnsAnalytics
+	// M5-2: profit toggle — "before" | "after" (default "after",
+	// Python FrmProfitAnalysis: rb_after_expenses checked by
+	// default). SaleType is the active sale-type filter, if any
+	// (expenses are period-level, so the after-card discloses
+	// "(للفترة كلها)" while a filter is active).
+	ProfitView string
+	SaleType   string
+}
+
+// profitViewParam reads the M5-2 toggle from the query: "before"
+// shows the net profit as before, anything else (including absent)
+// shows after-expenses — the Python default.
+func profitViewParam(r *http.Request) string {
+	if strings.TrimSpace(r.URL.Query().Get("profit_view")) == "before" {
+		return "before"
+	}
+	return "after"
 }
 
 func (s *Server) handleReportsIndex(w http.ResponseWriter, r *http.Request) {
@@ -914,7 +1007,7 @@ func (s *Server) handleReportsIndex(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderReport(w http.ResponseWriter, r *http.Request, kind string, v reportView, err error) {
 	if err != nil {
-		s.renderAdminErr(w, r, "reports_page.html", Page{Title: "التقارير", Data: reportView{Kind: kind, From: v.From, To: v.To}}, err)
+		s.renderAdminErr(w, r, "reports_page.html", Page{Title: "التقارير", Data: reportView{Kind: kind, From: v.From, To: v.To, ProfitView: v.ProfitView, SaleType: v.SaleType}}, err)
 		return
 	}
 	v.Kind = kind
@@ -931,8 +1024,9 @@ func (s *Server) handleReportSales(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReportProfit(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
 	from, to := dateRange(r)
-	rep, err := s.Store.ProfitReportFor(r.Context(), u, from, to, strings.TrimSpace(r.URL.Query().Get("sale_type")))
-	s.renderReport(w, r, "profit", reportView{From: from, To: to, Profit: &rep}, err)
+	saleType := strings.TrimSpace(r.URL.Query().Get("sale_type"))
+	rep, err := s.Store.ProfitReportFor(r.Context(), u, from, to, saleType)
+	s.renderReport(w, r, "profit", reportView{From: from, To: to, Profit: &rep, ProfitView: profitViewParam(r), SaleType: saleType}, err)
 }
 
 func (s *Server) handleReportDebts(w http.ResponseWriter, r *http.Request) {
@@ -985,8 +1079,9 @@ func (s *Server) handleReportCustomer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReportProfitAnalysis(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
 	from, to := dateRange(r)
-	rep, err := s.Store.ProfitReportFor(r.Context(), u, from, to, strings.TrimSpace(r.URL.Query().Get("sale_type")))
-	s.renderReport(w, r, "profit-analysis", reportView{From: from, To: to, Profit: &rep}, err)
+	saleType := strings.TrimSpace(r.URL.Query().Get("sale_type"))
+	rep, err := s.Store.ProfitReportFor(r.Context(), u, from, to, saleType)
+	s.renderReport(w, r, "profit-analysis", reportView{From: from, To: to, Profit: &rep, ProfitView: profitViewParam(r), SaleType: saleType}, err)
 }
 
 func (s *Server) handleReportReturns(w http.ResponseWriter, r *http.Request) {
@@ -1029,7 +1124,8 @@ func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	if kind == "" {
 		kind = "sales"
 	}
-	data, filename, err := s.Store.ExportReportCSV(r.Context(), u, kind, from, to)
+	data, filename, err := s.Store.ExportReportCSVWithFilters(r.Context(), u, kind, from, to,
+		strings.TrimSpace(r.URL.Query().Get("sale_type")), profitViewParam(r))
 	if err != nil {
 		apiErrForStoreCSV(w, r, err)
 		return

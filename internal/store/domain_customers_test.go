@@ -157,14 +157,14 @@ func TestCustomerSearchAndLiveBalance(t *testing.T) {
 	if c.StoredBalance != money.Cents(999999) {
 		t.Fatalf("stored column should still be stale here, got %v", c.StoredBalance)
 	}
-	found, err := s.ListCustomers(ctx, admin, "أحمد")
+	found, err := s.ListCustomers(ctx, admin, "أحمد", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(found) != 1 || found[0].ID != id {
 		t.Fatalf("search by name: got %d rows", len(found))
 	}
-	found, err = s.ListCustomers(ctx, admin, "0122222")
+	found, err = s.ListCustomers(ctx, admin, "0122222", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestFix1_CustomerReadsRequirePerm(t *testing.T) {
 	wh := testUser(t, s, "wh1", "warehouse")
 	admin := testUser(t, s, "admin1", "admin")
 	id, _ := s.CreateCustomer(ctx, admin, CustomerInput{Name: "عميل"})
-	if _, err := s.ListCustomers(ctx, wh, ""); err == nil {
+	if _, err := s.ListCustomers(ctx, wh, "", true); err == nil {
 		t.Fatal("warehouse must not list customers (M7c)")
 	}
 	if _, err := s.GetCustomer(ctx, wh, id); err == nil {

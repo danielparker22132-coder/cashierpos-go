@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -35,6 +36,11 @@ func (s *Server) registerShiftsRoutes(m *http.ServeMux) {
 	// --- Shifts + drawer (HTML) ---
 	m.HandleFunc("GET /shifts", s.RequireLogin(s.shiftsPage))
 	m.HandleFunc("GET /shifts/{id}", s.RequireLogin(s.shiftDetailPage))
+	// M4-4/M4-3: auto-close history view + manual "close stale shifts
+	// now" action (Admin/Manager only — the manual sweep bypasses the
+	// auto-close toggle, like Python close_all_stale_shifts manual=True).
+	m.HandleFunc("GET /shifts/stale-history", s.RequirePerm("view_audit", s.staleHistoryPage))
+	m.HandleFunc("POST /shifts/close-stale", s.RequirePerm("access_settings", s.closeStaleShiftsSubmit))
 	m.HandleFunc("POST /shifts/open", s.RequirePerm("open_shift", s.shiftOpenSubmit))
 	m.HandleFunc("POST /shifts/close", s.RequireLogin(s.shiftCloseSubmit))
 	m.HandleFunc("POST /cashbox/in", s.RequirePerm("move_cashbox", s.cashBoxInSubmit))
@@ -46,7 +52,9 @@ func (s *Server) registerShiftsRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /returns", s.RequirePerm("do_return", s.returnsPage))
 	m.HandleFunc("POST /returns", s.RequirePerm("do_return", s.returnSubmit))
 	m.HandleFunc("POST /returns/all", s.RequirePerm("do_return", s.returnAllSubmit))
+	m.HandleFunc("POST /returns/preview", s.RequirePerm("do_return", s.returnPreviewSubmit))
 	m.HandleFunc("GET /returns/analysis", s.RequirePerm("view_return_analysis", s.returnsAnalysisPage))
+	m.HandleFunc("GET /returns/damaged", s.RequirePerm("do_return", s.damagedStockPage))
 	// --- Expenses (HTML) ---
 	m.HandleFunc("GET /expenses", s.RequirePerm("register_expense", s.expensesPage))
 	m.HandleFunc("POST /expenses", s.RequirePerm("register_expense", s.expenseCreateSubmit))
@@ -78,8 +86,11 @@ func (s *Server) registerShiftsRoutes(m *http.ServeMux) {
 	// --- JSON API: returns ---
 	m.HandleFunc("POST /api/returns", s.RequirePerm("do_return", s.apiReturnCreate))
 	m.HandleFunc("POST /api/returns/all", s.RequirePerm("do_return", s.apiReturnAll))
+	m.HandleFunc("POST /api/returns/preview", s.RequirePerm("do_return", s.apiReturnPreview))
 	m.HandleFunc("GET /api/returns", s.RequirePerm("do_return", s.apiReturnsList))
 	m.HandleFunc("GET /api/returns/analysis", s.RequirePerm("view_return_analysis", s.apiReturnsAnalysis))
+	m.HandleFunc("GET /api/returns/damaged", s.RequirePerm("do_return", s.apiDamagedStockList))
+	m.HandleFunc("POST /api/returns/damaged/dispose", s.RequirePerm("adjust_stock", s.apiDamagedStockDispose))
 	// --- JSON API: expenses ---
 	m.HandleFunc("POST /api/expenses", s.RequirePerm("register_expense", s.apiExpenseCreate))
 	m.HandleFunc("GET /api/expenses", s.RequirePerm("register_expense", s.apiExpensesList))
@@ -96,11 +107,19 @@ func (s *Server) shiftsPageData(r *http.Request) (map[string]any, error) {
 	u := CurrentUser(r)
 	ctx := r.Context()
 	data := map[string]any{"Date": store.Today()}
+	// M4-1: global stale-shift sweep before the all-users shifts
+	// listing is read — best-effort, never blocks the page.
+	_, _ = s.Store.CloseAllStaleShifts(ctx, false, nil)
 	st, err := s.Store.GetShiftStatus(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
 	data["Status"] = st
+	// M4-5: orphan safety net — a previous-day open shift that
+	// survived the rollover (toggle OFF, or a failed close) shows as
+	// a banner with an explicit-id close button. Normally nil.
+	orphan, _ := s.Store.OrphanShiftForUser(ctx, u.ID)
+	data["Orphan"] = orphan
 	open, _ := s.Store.OpenShiftForUser(ctx, u.ID)
 	data["OpenShift"] = open
 	if open != nil {
@@ -147,6 +166,50 @@ func (s *Server) shiftsPageData(r *http.Request) (map[string]any, error) {
 	return data, nil
 }
 
+// staleHistoryPage renders the auto-close history (M4-4): which shifts
+// were auto-closed, when, and by what rule — built from the flagged
+// audit rows (Python close_all_stale_shifts_report detail).
+func (s *Server) staleHistoryPage(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	entries, err := s.Store.ListAutoCloseHistory(r.Context(), u, 100)
+	if err != nil {
+		s.renderAdminErr(w, r, "stale_history.html", Page{Title: "سجل الإغلاق التلقائي للشيفتات"}, err)
+		return
+	}
+	_ = s.render(w, r, "stale_history.html", Page{Title: "سجل الإغلاق التلقائي للشيفتات",
+		Data: map[string]any{"Entries": entries}})
+}
+
+// closeStaleShiftsSubmit runs the manual "close stale shifts now"
+// action (M4-3, Python close_all_stale_shifts manual=True): it works
+// even with the auto-close toggle OFF, closes every stale shift for
+// all users, and re-renders Settings with the result. R2 #10: a busy
+// sweep reports Busy, never "no stale shifts". R2 B-L2: a failed-only
+// sweep never claims "تم إغلاق 0".
+func (s *Server) closeStaleShiftsSubmit(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	rep, err := s.Store.CloseAllStaleShifts(r.Context(), true, u)
+	if err != nil {
+		s.settingsReload(w, r, "", err)
+		return
+	}
+	var notice string
+	switch {
+	case rep.Busy:
+		notice = "جارٍ إغلاق الشيفتات المتأخرة — حاول مرة أخرى بعد قليل"
+	case len(rep.Closed) == 0 && len(rep.Failed) > 0:
+		notice = "فشل إغلاق " + strconv.Itoa(len(rep.Failed)) + " شيفت متأخر — لم يُغلق أي شيفت"
+	case len(rep.Closed) > 0:
+		notice = "تم إغلاق " + strconv.Itoa(len(rep.Closed)) + " شيفت متأخر"
+		if len(rep.Failed) > 0 {
+			notice += " — فشل إغلاق " + strconv.Itoa(len(rep.Failed)) + " شيفت"
+		}
+	default:
+		notice = "لا توجد شيفتات متأخرة لإغلاقها"
+	}
+	s.settingsReload(w, r, notice, nil)
+}
+
 // ---------------------------------------------------------------- shifts HTML
 
 // shiftsErrorData returns page data for an error render of shifts.html:
@@ -168,11 +231,104 @@ func (s *Server) expensesErrorData(r *http.Request) map[string]any {
 		"From": r.URL.Query().Get("from"), "To": r.URL.Query().Get("to")}
 }
 
+// returnsFilterFromForm reads the from/to filter a returns POST
+// carried. FX-I (L-C): the POST actions are bare (/returns,
+// /returns/preview, /returns/all — no query string), so the filter
+// can only arrive in the body, via the hidden from/to inputs in the
+// return forms. Trimmed raw, exactly like returnsPage passes the GET
+// query values straight through; ListReturns treats an empty value
+// as today and a garbage value as matching nothing, so no new
+// validation is invented here.
+func returnsFilterFromForm(r *http.Request) (string, string) {
+	return strings.TrimSpace(r.FormValue("from")), strings.TrimSpace(r.FormValue("to"))
+}
+
+// returnsRedirectDest builds the /returns destination for a successful
+// return POST, keeping the from/to filter the POST carried (FX-K):
+// /returns?from=…&to=… when the POST carried non-empty values, else
+// bare /returns. redirectWithNotice appends &notice= (or ?notice=)
+// to whatever destination it is given, so the notice survives either
+// way. Only non-empty values are emitted — no empty from=/to= params.
+func returnsRedirectDest(r *http.Request) string {
+	from, to := returnsFilterFromForm(r)
+	if from == "" && to == "" {
+		return "/returns"
+	}
+	q := url.Values{}
+	if from != "" {
+		q.Set("from", from)
+	}
+	if to != "" {
+		q.Set("to", to)
+	}
+	return "/returns?" + q.Encode()
+}
+
 // returnsErrorData is the shiftsErrorData equivalent for returns.html,
 // which derefs .Data.From / .Data.To / .Data.Returns (FIX-12 SW-M04).
 func (s *Server) returnsErrorData(r *http.Request, from, to string) map[string]any {
 	list, _ := s.Store.ListReturns(r.Context(), CurrentUser(r), from, to)
 	return map[string]any{"Returns": list, "From": from, "To": to}
+}
+
+// returnRawFormLines builds PreviewLines from the RAW submitted
+// product_id/qty values, padded to the form's 3 rows. Used on parse
+// errors, where the values were never parsed: the invalid value
+// itself is shown so the user fixes one field instead of retyping
+// everything.
+func returnRawFormLines(r *http.Request) []returnFormLine {
+	_ = r.ParseForm()
+	pids := r.Form["product_id"]
+	qtys := r.Form["qty"]
+	n := len(pids)
+	if len(qtys) > n {
+		n = len(qtys)
+	}
+	out := make([]returnFormLine, 0, 3)
+	for i := 0; i < n; i++ {
+		var pid, qty string
+		if i < len(pids) {
+			pid = strings.TrimSpace(pids[i])
+		}
+		if i < len(qtys) {
+			qty = strings.TrimSpace(qtys[i])
+		}
+		out = append(out, returnFormLine{ProductID: pid, Qty: qty})
+	}
+	for len(out) < 3 {
+		out = append(out, returnFormLine{})
+	}
+	return out
+}
+
+// returnsErrorDataWithForm is returnsErrorData plus the submitted
+// form values, under the same explicit keys the preview-success path
+// sets (InvoiceID/Reason/Method/Condition/PreviewLines — FX-E #2).
+// invID is the parsed id when parsing succeeded, else the raw typed
+// value. lines are the parsed lines when parsing succeeded; nil falls
+// back to the raw form values so a bad qty stays visible. FX-F (F1):
+// an EMPTY parsed list falls back the same way — parseReturnLines
+// used to silently drop a mistyped/zero product_id or a zero qty and
+// return a non-nil empty slice, so the service-error leg took the
+// parsed branch (3 blank rows) and the typed value vanished. An
+// all-blank submission renders the same 3 blank rows either way, so
+// the fallback is invisible there.
+func (s *Server) returnsErrorDataWithForm(r *http.Request, invID any, lines []store.ReturnLineInput) map[string]any {
+	// FX-I (L-C): the filter the POST carried survives the error
+	// render — the list is re-queried for the same range instead of
+	// resetting to today/unfiltered.
+	from, to := returnsFilterFromForm(r)
+	data := s.returnsErrorData(r, from, to)
+	data["InvoiceID"] = invID
+	data["Reason"] = r.FormValue("reason")
+	data["Method"] = r.FormValue("method")
+	data["Condition"] = r.FormValue("condition")
+	if len(lines) == 0 {
+		data["PreviewLines"] = returnRawFormLines(r)
+	} else {
+		data["PreviewLines"] = returnPreviewLines(lines)
+	}
+	return data
 }
 
 // isDenialErr reports whether err is a permission denial: the rbac
@@ -579,15 +735,41 @@ func parseReturnLines(r *http.Request) ([]store.ReturnLineInput, error) {
 	merged := map[int64]money.Qty{}
 	var order []int64
 	for i := range prodIDs {
-		pid, err := strconv.ParseInt(strings.TrimSpace(prodIDs[i]), 10, 64)
-		if err != nil || pid == 0 {
+		pidRaw := strings.TrimSpace(prodIDs[i])
+		qtyRaw := ""
+		qtyPresent := i < len(qtys)
+		if qtyPresent {
+			qtyRaw = strings.TrimSpace(qtys[i])
+		}
+		// FX-F (F1): a row with BOTH fields blank is an empty row
+		// and stays silently ignored — the form always submits 3
+		// rows. But a row with anything typed must NOT be silently
+		// dropped any more: a mistyped/zero product_id or a zero
+		// qty used to `continue` here, the service then errored on
+		// the empty list ("لا توجد كمية متاحة للمرتجع") and the
+		// error leg re-rendered 3 blank rows, so the user had to
+		// retype everything. Now the row is a named error instead,
+		// and the error leg shows the typed value (raw fallback).
+		if pidRaw == "" && qtyRaw == "" {
 			continue
 		}
+		if pidRaw == "" {
+			return nil, fmt.Errorf("كمية بدون رقم منتج: %q", qtyRaw)
+		}
+		pid, err := strconv.ParseInt(pidRaw, 10, 64)
+		if err != nil || pid == 0 {
+			return nil, fmt.Errorf("رقم المنتج غير صحيح: %q", pidRaw)
+		}
 		var q money.Qty
-		if i < len(qtys) {
+		if qtyPresent {
 			q, err = money.ParseQty(qtys[i])
 			if err != nil {
 				return nil, err
+			}
+			// ParseQty already refuses negatives and blanks; a
+			// typed zero is the remaining silent drop.
+			if q <= 0 {
+				return nil, fmt.Errorf("كمية المنتج %d غير صحيحة: %q — يجب أن تكون أكبر من صفر", pid, qtyRaw)
 			}
 		}
 		if q > 0 {
@@ -612,32 +794,129 @@ func parseReturnLines(r *http.Request) ([]store.ReturnLineInput, error) {
 	return lines, nil
 }
 
+// returnFormLine is one pre-filled row of the partial-return form.
+// String fields so an empty row renders with no value= attribute.
+type returnFormLine struct {
+	ProductID string
+	Qty       string
+}
+
+// returnPreviewLines builds the rows for a preview re-render of the
+// partial-return form (R2-F2): the submitted (merged) lines first,
+// padded with blank rows to the form's 3 rows so the user can still
+// add a line before executing. Qty is formatted with FormatQty, which
+// round-trips through ParseQty.
+func returnPreviewLines(lines []store.ReturnLineInput) []returnFormLine {
+	out := make([]returnFormLine, 0, 3)
+	for _, ln := range lines {
+		out = append(out, returnFormLine{
+			ProductID: strconv.FormatInt(ln.ProductID, 10),
+			Qty:       money.FormatQty(ln.Qty),
+		})
+	}
+	for len(out) < 3 {
+		out = append(out, returnFormLine{})
+	}
+	return out
+}
+
 func (s *Server) returnSubmit(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
 	invID, err := strconv.ParseInt(r.FormValue("invoice_id"), 10, 64)
 	if err != nil {
 		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: "رقم الفاتورة مطلوب",
-			Data: s.returnsErrorData(r, "", "")})
+			Data: s.returnsErrorDataWithForm(r, strings.TrimSpace(r.FormValue("invoice_id")), nil)})
 		return
 	}
 	lines, err := parseReturnLines(r)
 	if err != nil {
 		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: safeHTMLErr(err),
-			Data: s.returnsErrorData(r, "", "")})
+			Data: s.returnsErrorDataWithForm(r, invID, nil)})
 		return
 	}
-	res, err := s.Store.ProcessReturn(r.Context(), u, invID, lines,
-		r.FormValue("reason"), r.FormValue("method"))
+	res, err := s.Store.ProcessReturnWithCondition(r.Context(), u, invID, lines,
+		r.FormValue("reason"), r.FormValue("method"), r.FormValue("condition"))
 	if err != nil {
 		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: safeHTMLErr(err),
-			Data: s.returnsErrorData(r, "", "")})
+			Data: s.returnsErrorDataWithForm(r, invID, lines)})
 		return
 	}
 	notice := "تم تنفيذ المرتجع — قيمة المرتجع " + money.FormatEGP(res.TotalRefund)
+	notice += returnNoticeSuffix(res)
+	// FX-K: the success redirect keeps the carried from/to filter.
+	s.redirectWithNotice(w, r, returnsRedirectDest(r), notice)
+}
+
+// returnNoticeSuffix renders the profit impact, debt offset and
+// damaged note of a return result (M2, Python success messages).
+func returnNoticeSuffix(res *store.ReturnResult) string {
+	notice := ""
+	if len(res.DebtAllocations) > 0 {
+		parts := make([]string, 0, len(res.DebtAllocations))
+		for _, a := range res.DebtAllocations {
+			parts = append(parts, "فاتورة "+strconv.FormatInt(a.InvoiceNumber, 10)+": "+money.FormatEGP(a.Amount))
+		}
+		notice += " — خُصم من مديونية العميل: " + money.FormatEGP(res.DebtReduction) + " (" + strings.Join(parts, "، ") + ")"
+	}
+	if res.CashRefund > 0 {
+		notice += " — المدفوع نقداً: " + money.FormatEGP(res.CashRefund)
+	}
+	notice += " — تأثير المرتجع على الربح: " + money.FormatEGP(res.ProfitImpact)
 	for _, v := range res.VoidedFree {
 		notice += " — وحدات مجانية مستردة (تُسلَّم للكاشير): " + v.ProductName + " ×" + money.FormatQty(v.Qty)
 	}
-	s.redirectWithNotice(w, r, "/returns", notice)
+	if len(res.DamagedLines) > 0 {
+		var dq money.Qty
+		for _, d := range res.DamagedLines {
+			dq += d.Qty
+		}
+		notice += " — الحالة: تالف — الكمية التالفة: " + money.FormatQty(dq) + " (لم تُعَد للمخزون القابل للبيع)"
+	}
+	return notice
+}
+
+// returnPreviewSubmit renders the returns page with the preview of
+// the requested return (M2-4): refund + profit impact BEFORE
+// posting. The preview writes nothing.
+func (s *Server) returnPreviewSubmit(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	invID, err := strconv.ParseInt(r.FormValue("invoice_id"), 10, 64)
+	if err != nil {
+		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: "رقم الفاتورة مطلوب",
+			Data: s.returnsErrorDataWithForm(r, strings.TrimSpace(r.FormValue("invoice_id")), nil)})
+		return
+	}
+	lines, err := parseReturnLines(r)
+	if err != nil {
+		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: safeHTMLErr(err),
+			Data: s.returnsErrorDataWithForm(r, invID, nil)})
+		return
+	}
+	prev, err := s.Store.PreviewReturn(r.Context(), u, invID, lines, r.FormValue("method"))
+	if err != nil {
+		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: safeHTMLErr(err),
+			Data: s.returnsErrorDataWithForm(r, invID, lines)})
+		return
+	}
+	// FX-I (L-C): the preview-success render keeps the carried
+	// filter too — same helper as the error legs.
+	from, to := returnsFilterFromForm(r)
+	data := s.returnsErrorData(r, from, to)
+	data["Preview"] = prev
+	data["PreviewInvoiceID"] = invID
+	// R2-F2: repopulate the form from the submitted values — the old
+	// render showed the preview numbers with a blank form, so the
+	// user had to retype everything to execute, and the condition
+	// select reset to good (a hurried re-entry could execute a
+	// DAMAGED return as good). These explicit keys are what the
+	// template reads; PreviewInvoiceID is kept as set before (the
+	// template never referenced it).
+	data["InvoiceID"] = invID
+	data["Reason"] = r.FormValue("reason")
+	data["Method"] = r.FormValue("method")
+	data["Condition"] = r.FormValue("condition")
+	data["PreviewLines"] = returnPreviewLines(lines)
+	_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Data: data})
 }
 
 func (s *Server) returnAllSubmit(w http.ResponseWriter, r *http.Request) {
@@ -645,16 +924,29 @@ func (s *Server) returnAllSubmit(w http.ResponseWriter, r *http.Request) {
 	invID, err := strconv.ParseInt(r.FormValue("invoice_id"), 10, 64)
 	if err != nil {
 		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: "رقم الفاتورة مطلوب",
-			Data: s.returnsErrorData(r, "", "")})
+			Data: s.returnsErrorDataWithForm(r, strings.TrimSpace(r.FormValue("invoice_id")), nil)})
 		return
 	}
-	res, err := s.Store.ProcessReturnAll(r.Context(), u, invID, r.FormValue("reason"), r.FormValue("method"))
+	res, err := s.Store.ProcessReturnAllWithCondition(r.Context(), u, invID, r.FormValue("reason"), r.FormValue("method"), r.FormValue("condition"))
 	if err != nil {
 		_ = s.render(w, r, "returns.html", Page{Title: "المرتجعات", Error: safeHTMLErr(err),
-			Data: s.returnsErrorData(r, "", "")})
+			Data: s.returnsErrorDataWithForm(r, invID, nil)})
 		return
 	}
-	s.redirectWithNotice(w, r, "/returns", "تم تنفيذ المرتجع الكامل — قيمة المرتجع "+money.FormatEGP(res.TotalRefund))
+	// FX-K: the success redirect keeps the carried from/to filter.
+	s.redirectWithNotice(w, r, returnsRedirectDest(r), "تم تنفيذ المرتجع الكامل — قيمة المرتجع "+money.FormatEGP(res.TotalRefund)+returnNoticeSuffix(res))
+}
+
+// damagedStockPage renders the damaged-stock list (M2-6).
+func (s *Server) damagedStockPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Store.GetDamagedStock(r.Context(), CurrentUser(r), 0)
+	if err != nil {
+		_ = s.render(w, r, "damaged.html", Page{Title: "المخزون التالف", Error: safeHTMLErr(err),
+			Data: map[string]any{"Rows": nil}})
+		return
+	}
+	_ = s.render(w, r, "damaged.html", Page{Title: "المخزون التالف", ActiveNav: "returns",
+		Notice: noticeFromQuery(r), Data: map[string]any{"Rows": rows}})
 }
 
 func (s *Server) returnsAnalysisPage(w http.ResponseWriter, r *http.Request) {
@@ -992,6 +1284,9 @@ func (s *Server) apiShiftsList(w http.ResponseWriter, r *http.Request) {
 	if date == "" {
 		date = store.Today()
 	}
+	// M4-1: global stale-shift sweep before the all-users shifts
+	// listing is read — best-effort, never blocks the API.
+	_, _ = s.Store.CloseAllStaleShifts(r.Context(), false, nil)
 	shifts, err := s.Store.ListShiftsByDate(r.Context(), date)
 	if err != nil {
 		apiErrInternal(w, r, err)
@@ -1216,8 +1511,8 @@ func (s *Server) apiReturnCreate(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := s.Store.ProcessReturn(r.Context(), CurrentUser(r), intVal(body, "invoice_id"), lines,
-		strVal(body, "reason"), strVal(body, "method"))
+	res, err := s.Store.ProcessReturnWithCondition(r.Context(), CurrentUser(r), intVal(body, "invoice_id"), lines,
+		strVal(body, "reason"), strVal(body, "method"), strVal(body, "condition"))
 	if err != nil {
 		apiErrForService(w, r, err)
 		return
@@ -1226,7 +1521,9 @@ func (s *Server) apiReturnCreate(w http.ResponseWriter, r *http.Request) {
 		"total_refund_cents": int64(res.TotalRefund), "debt_reduction_cents": int64(res.DebtReduction),
 		"cash_refund_cents": int64(res.CashRefund), "non_cash_refund_cents": int64(res.NonCashRefund),
 		"return_ids": res.ReturnIDs, "invoice_number": res.InvoiceNumber,
-		"voided_free": res.VoidedFree})
+		"voided_free": res.VoidedFree, "profit_impact_cents": int64(res.ProfitImpact),
+		"debt_allocations": res.DebtAllocations, "condition": res.Condition,
+		"damaged_lines": res.DamagedLines})
 }
 
 func parseAPIReturnLines(body map[string]any) ([]store.ReturnLineInput, error) {
@@ -1288,8 +1585,8 @@ func (s *Server) apiReturnAll(w http.ResponseWriter, r *http.Request) {
 		apiErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := s.Store.ProcessReturnAll(r.Context(), CurrentUser(r), intVal(body, "invoice_id"),
-		strVal(body, "reason"), strVal(body, "method"))
+	res, err := s.Store.ProcessReturnAllWithCondition(r.Context(), CurrentUser(r), intVal(body, "invoice_id"),
+		strVal(body, "reason"), strVal(body, "method"), strVal(body, "condition"))
 	if err != nil {
 		apiErrForService(w, r, err)
 		return
@@ -1297,7 +1594,74 @@ func (s *Server) apiReturnAll(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, map[string]any{
 		"total_refund_cents": int64(res.TotalRefund), "debt_reduction_cents": int64(res.DebtReduction),
 		"cash_refund_cents": int64(res.CashRefund), "return_ids": res.ReturnIDs,
-		"invoice_number": res.InvoiceNumber, "voided_free": res.VoidedFree})
+		"invoice_number": res.InvoiceNumber, "voided_free": res.VoidedFree,
+		"profit_impact_cents": int64(res.ProfitImpact),
+		"debt_allocations":    res.DebtAllocations, "condition": res.Condition,
+		"damaged_lines": res.DamagedLines})
+}
+
+// apiReturnPreview answers the read-only return preview (M2-4):
+// refund + profit impact BEFORE posting. It writes nothing.
+func (s *Server) apiReturnPreview(w http.ResponseWriter, r *http.Request) {
+	body, err := readJSONBody(r)
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, err)
+		return
+	}
+	lines, err := parseAPIReturnLines(body)
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, err)
+		return
+	}
+	prev, err := s.Store.PreviewReturn(r.Context(), CurrentUser(r), intVal(body, "invoice_id"), lines,
+		strVal(body, "method"))
+	if err != nil {
+		apiErrForService(w, r, err)
+		return
+	}
+	apiOK(w, map[string]any{
+		"total_refund_cents": int64(prev.TotalRefund), "debt_reduction_cents": int64(prev.DebtReduction),
+		"cash_refund_cents": int64(prev.CashRefund), "non_cash_refund_cents": int64(prev.NonCashRefund),
+		"paid_out_cents":      int64(prev.PaidOut),
+		"profit_impact_cents": int64(prev.ProfitImpact),
+		"debt_allocations":    prev.DebtAllocations, "voided_free": prev.VoidedFree,
+		"shift_open": prev.ShiftOpen, "invoice_number": prev.InvoiceNumber})
+}
+
+// apiDamagedStockList answers the damaged-stock list (M2-6).
+func (s *Server) apiDamagedStockList(w http.ResponseWriter, r *http.Request) {
+	pid, _ := strconv.ParseInt(r.URL.Query().Get("product_id"), 10, 64)
+	rows, err := s.Store.GetDamagedStock(r.Context(), CurrentUser(r), pid)
+	if err != nil {
+		apiErrInternal(w, r, err)
+		return
+	}
+	apiOK(w, map[string]any{"damaged_stock": rows})
+}
+
+// apiDamagedStockDispose writes off damaged stock (M2-6).
+func (s *Server) apiDamagedStockDispose(w http.ResponseWriter, r *http.Request) {
+	body, err := readJSONBody(r)
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, err)
+		return
+	}
+	qty, err := money.ParseQty(strFromValue(body["qty"]))
+	if err != nil {
+		apiErr(w, http.StatusBadRequest, err)
+		return
+	}
+	res, err := s.Store.DisposeDamagedStock(r.Context(), CurrentUser(r),
+		intVal(body, "product_id"), qty, strVal(body, "reason"))
+	if err != nil {
+		apiErrForService(w, r, err)
+		return
+	}
+	apiOK(w, map[string]any{
+		"product_id": int64(res.ProductID), "product_name": res.ProductName,
+		"qty_milli": int64(res.Qty), "unit_value_cents": int64(res.UnitValue),
+		"value_cents": int64(res.Value), "remaining_qty_milli": int64(res.RemainingQty),
+		"remaining_value_cents": int64(res.RemainingValue)})
 }
 
 func (s *Server) apiReturnsList(w http.ResponseWriter, r *http.Request) {

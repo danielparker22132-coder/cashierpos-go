@@ -34,27 +34,54 @@
    Qty on the purchase detail page — that is inherent to letting
    cashiers settle. */}}
 <form method="post" action="/vendors/{{.Data.Ledger.Vendor.ID}}/pay" class="form">
-  <label>مبلغ السداد (ج.م) <input name="amount" inputmode="decimal" required value="{{.Data.BalanceEGP}}"></label>
+  {{/* FX-F (F4): on an error re-render the typed amount/method/notes
+     survive via PayAmount/PayMethod/PayNotes. PayAmount is set only
+     when something was typed — otherwise the BalanceEGP pay-in-full
+     prefill stands. FX-I (M-B): the earmarked invoice survives via
+     PayPurchaseID the same way — the general option is selected only
+     when no key is set (fresh render), and an invoice option is
+     selected when its id matches the submitted value, so a refused
+     earmarked payment resubmits against the same invoice. */}}
+  <label>مبلغ السداد (ج.م) <input name="amount" inputmode="decimal" required value="{{if index .Data "PayAmount"}}{{index .Data "PayAmount"}}{{else}}{{.Data.BalanceEGP}}{{end}}"></label>
   <label>فاتورة شراء محددة (اختياري)
+    {{/* $payPID is captured BEFORE the range: inside {{range
+       .Data.Ledger.Purchases}} the dot is the purchase row, so
+       .Data is not addressable there. */}}
+    {{$payPID := index .Data "PayPurchaseID"}}
     <select name="purchase_id">
-      <option value="">— سداد عام على الرصيد —</option>
-      {{range .Data.Ledger.Purchases}}{{if gt .Remaining 0}}<option value="{{.PurchaseID}}">{{.InvoiceNo}} — متبقٍّ {{egp .Remaining}}</option>{{end}}{{end}}
+      <option value=""{{if not $payPID}} selected{{end}}>— سداد عام على الرصيد —</option>
+      {{range .Data.Ledger.Purchases}}{{if gt .Remaining 0}}<option value="{{.PurchaseID}}"{{if eq $payPID (print .PurchaseID)}} selected{{end}}>{{.InvoiceNo}} — متبقٍّ {{egp .Remaining}}</option>{{end}}{{end}}
     </select>
   </label>
   <label>طريقة الدفع
     <select name="method">
-      <option value="Cash">كاش</option>
-      <option value="Visa">فيزا</option>
-      <option value="Vodafone Cash">فودافون كاش</option>
+      <option value="Cash"{{if eq (index .Data "PayMethod") "Cash"}} selected{{end}}>كاش</option>
+      <option value="Visa"{{if eq (index .Data "PayMethod") "Visa"}} selected{{end}}>فيزا</option>
+      <option value="Vodafone Cash"{{if eq (index .Data "PayMethod") "Vodafone Cash"}} selected{{end}}>فودافون كاش</option>
     </select>
   </label>
-  <label>ملاحظات <input name="notes"></label>
+  <label>ملاحظات <input name="notes" value="{{index .Data "PayNotes"}}"></label>
   <button type="submit" class="btn-primary">تسجيل السداد</button>
 </form>
 <p class="hint">الدفع النقدي يتطلب شيفتاً مفتوحاً ولا يتجاوز رصيد الدرج. غير النقدي لا يمس الدرج</p>
 {{else}}
 <p>لا توجد مديونية على هذا المورد</p>
 {{end}}
+{{end}}
+{{/* M3-1: "إضافة رصيد" next to "سداد مورد" — Admin/Manager only
+   (canAddVendorBalance). A pure book balance: no cash moves, no open
+   shift required, no purchase-invoice allocation. Shown even at zero
+   balance — an opening balance is the main use. */}}
+{{if index .Data "canAddVendorBalance"}}
+<h2>إضافة رصيد</h2>
+{{/* FX-F (F4): on an error re-render the typed amount/reason survive
+   via AddBalanceAmount/AddBalanceReason; fresh renders bind empty. */}}
+<form method="post" action="/vendors/{{.Data.Ledger.Vendor.ID}}/add-balance" class="form">
+  <label>مبلغ الرصيد (ج.م) <input name="amount" inputmode="decimal" required value="{{index .Data "AddBalanceAmount"}}"></label>
+  <label>السبب <input name="reason" required value="{{index .Data "AddBalanceReason"}}"></label>
+  <button type="submit" class="btn-primary">إضافة رصيد</button>
+</form>
+<p class="hint">رصيد دفتري فقط — لا يحرّك نقداً من الدرج ولا يتطلب شيفتاً مفتوحاً ولا يخصَّص على فاتورة شراء</p>
 {{end}}
 <h2>فواتير الشراء</h2>
 {{/* FIX-15 R15-M1: gate ALL rows' money columns (الإجمالي / المدفوع /

@@ -1,0 +1,24 @@
+{{template "chrome-top" .}}
+<h1>سجل الإغلاق التلقائي للشيفتات</h1>
+<p class="hint">الشيفتات التي أُغلقت تلقائياً عند بداية يوم جديد (الفعلي = المتوقع، بلا حركة نقدية)، والإغلاقات اليدوية للشيفتات المتأخرة — الأحدث أولاً.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>الشيفت</th><th>المستخدم</th><th>تاريخ الشيفت</th><th>وقت الإغلاق</th><th>القاعدة</th><th>التفاصيل</th></tr></thead>
+  <tbody>
+  {{range .Data.Entries}}
+    <tr>
+      <td>{{if .ShiftID}}<a href="/shifts/{{.ShiftID}}">{{.ShiftID}}</a>{{else}}—{{end}}</td>
+      <td>{{.UserName}}</td>
+      <td>{{if .ShiftDate}}{{.ShiftDate}}{{else}}—{{end}}</td>
+      <td>{{.ClosedAt}}</td>
+      <td>{{.Rule}}</td>
+      <td>{{.Details}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="6">لا توجد إغلاقات تلقائية أو يدوية مسجلة بعد</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<p><a class="btn" href="/shifts">الشيفت والدرج</a> <a class="btn" href="/settings">الإعدادات</a></p>
+{{template "chrome-bottom" .}}

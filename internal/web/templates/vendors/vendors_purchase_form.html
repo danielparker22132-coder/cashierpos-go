@@ -2,68 +2,79 @@
 <h1>فاتورة شراء جديدة</h1>
 <form method="post" action="/purchases/new" class="form" style="max-width:1212px">
   <label>المورد *
-    <select name="vendor_id" required>
+    <select name="vendor_id" required title="اختر المورد الذي جاءت منه البضاعة.">
       <option value="">اختر المورد</option>
-      {{range .Data.Vendors}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+      {{range .Data.Vendors}}<option value="{{.ID}}"{{if eq .ID $.Data.VendorID}} selected{{end}}>{{.Name}}</option>{{end}}
     </select>
   </label>
-  <label>تاريخ الاستحقاق (اختياري) <input type="date" name="due_date"></label>
+  <label>تاريخ الاستحقاق (اختياري) <input type="date" name="due_date"{{if .Data.DueDate}} value="{{.Data.DueDate}}"{{end}} title="تاريخ استحقاق المبلغ — الموعد النهائي لسداد الفاتورة."></label>
+  <label>تاريخ فاتورة الشراء (اختياري) <input type="date" name="purchase_date" value="{{.Data.Today}}" title="تاريخ فاتورة الشراء."></label>
   <h2>الأصناف (صنف واحد على الأقل — الكمية &gt; 0 وسعر الشراء &gt; 0)</h2>
   <datalist id="purchase-products">{{range .Data.Products}}<option value="{{.Name}}">{{.Name}} — المخزون {{qty .Quantity}} {{.Unit}}</option>{{end}}</datalist>
   <div class="table-wrap">
   <table>
     <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الشراء (ج.م)</th><th>رقم التشغيلة</th><th>الصلاحية (من — إلى)</th></tr></thead>
     <tbody>
+    {{range .Data.Lines}}
     <tr>
-      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"></td>
-      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"></td>
-      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"></td>
-      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"></td>
-      <td>من <input type="date" name="valid_from"><br>إلى <input type="date" name="expiry"> <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"{{if .Product}} value="{{.Product}}"{{end}} title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"{{if .Qty}} value="{{.Qty}}"{{end}} title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"{{if .Price}} value="{{.Price}}"{{end}} title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"{{if .Batch}} value="{{.Batch}}"{{end}} title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from"{{if .ValidFrom}} value="{{.ValidFrom}}"{{end}} title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry"{{if .Expiry}} value="{{.Expiry}}"{{end}} title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+    </tr>
+    {{else}}
+    <tr>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف" title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1" title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50" title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from" title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry" title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
     </tr>
     <tr>
-      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"></td>
-      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"></td>
-      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"></td>
-      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"></td>
-      <td>من <input type="date" name="valid_from"><br>إلى <input type="date" name="expiry"> <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف" title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1" title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50" title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from" title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry" title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
     </tr>
     <tr>
-      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"></td>
-      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"></td>
-      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"></td>
-      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"></td>
-      <td>من <input type="date" name="valid_from"><br>إلى <input type="date" name="expiry"> <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف" title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1" title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50" title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from" title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry" title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
     </tr>
     <tr>
-      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"></td>
-      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"></td>
-      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"></td>
-      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"></td>
-      <td>من <input type="date" name="valid_from"><br>إلى <input type="date" name="expiry"> <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف" title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1" title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50" title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from" title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry" title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
     </tr>
     <tr>
-      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف"></td>
-      <td><input name="qty" inputmode="decimal" size="6" placeholder="1"></td>
-      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50"></td>
-      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px"></td>
-      <td>من <input type="date" name="valid_from"><br>إلى <input type="date" name="expiry"> <select class="expiry-duration"><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
+      <td><input name="product" list="purchase-products" size="40" style="min-width:496px" placeholder="اسم الصنف" title="اختر الصنف الذي تشتريه."></td>
+      <td><input name="qty" inputmode="decimal" size="6" placeholder="1" title="كمية هذا الصنف التي تشتريها."></td>
+      <td><input name="price" inputmode="decimal" size="8" placeholder="12.50" title="سعر شراء الوحدة لهذا الصنف."></td>
+      <td style="padding:8px 4px"><input name="batch" size="8" style="min-width:124px;padding:12px 4px" title="رقم تشغيلة الدفعة — اختياري، لتتبع البضاعة."></td>
+      <td>من <input type="date" name="valid_from" title="تاريخ بداية الصلاحية — تُحسب المدة منه عند اختيار مدة، وإلا تُحسب من اليوم."><br>إلى <input type="date" name="expiry" title="تاريخ انتهاء صلاحية هذا الصنف."> <select class="expiry-duration" title="مدة الصلاحية — اختيارها يحسب تاريخ الانتهاء من تاريخ «من» أو من اليوم."><option value="">—</option><option value="7">أسبوع</option><option value="14">أسبوعين</option><option value="1m">شهر</option><option value="2m">شهرين</option><option value="3m">3 شهور</option><option value="6m">6 شهور</option><option value="12m">سنة</option><option value="24m">سنتين</option></select></td>
     </tr>
+    {{end}}
     </tbody>
   </table>
   </div>
   <label>المدفوع عند الاستلام (ج.م — 0 إذا لم يُدفع شيء)
-    <input name="paid" inputmode="decimal" value="0.00">
+    <input name="paid" inputmode="decimal" value="{{.Data.Paid}}" title="المبلغ المدفوع الآن من هذه الفاتورة.">
   </label>
   <label>طريقة الدفع
-    <select name="method">
-      <option value="Cash">كاش</option>
-      <option value="Visa">فيزا</option>
-      <option value="Vodafone Cash">فودافون كاش</option>
+    <select name="method" title="طريقة دفع المبلغ المدفوع.">
+      <option value="Cash"{{if eq .Data.Method "Cash"}} selected{{end}}>كاش</option>
+      <option value="Visa"{{if eq .Data.Method "Visa"}} selected{{end}}>فيزا</option>
+      <option value="Vodafone Cash"{{if eq .Data.Method "Vodafone Cash"}} selected{{end}}>فودافون كاش</option>
     </select>
   </label>
-  <label>ملاحظات <input name="notes"></label>
-  <button type="submit" class="btn-primary">حفظ فاتورة الشراء</button>
+  <label>ملاحظات <input name="notes"{{if .Data.Notes}} value="{{.Data.Notes}}"{{end}} title="ملاحظات اختيارية على الفاتورة."></label>
+  <button type="submit" class="btn-primary" title="يحفظ فاتورة الشراء ويزيد المخزون.">حفظ فاتورة الشراء</button>
   <a href="/vendors">إلغاء</a>
 <script>
 (function () {
