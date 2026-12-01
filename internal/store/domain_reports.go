@@ -1473,3 +1473,78 @@ func (s *Store) ExportReportCSVWithFilters(ctx context.Context, user *auth.User,
 	}
 	return buf.Bytes(), filename, nil
 }
+
+// centsDecimal renders integer cents as a plain EGP decimal ("120.00"),
+// matching Python's export_csv str(Decimal) values — no currency suffix,
+// no thousands separators, so the file stays machine-readable.
+func centsDecimal(c money.Cents) string {
+	neg := c < 0
+	if neg {
+		c = -c
+	}
+	s := strconv.FormatInt(int64(c)/100, 10) + "." + fmt.Sprintf("%02d", int64(c)%100)
+	if neg {
+		return "-" + s
+	}
+	return s
+}
+
+// dateOnlyDMY renders a yyyy-MM-dd (or datetime) as dd/MM/yyyy —
+// Python's format_date_only_ar, used by FrmCustomerReport.export for
+// the CSV date column.
+func dateOnlyDMY(s string) string {
+	if len(s) >= 10 {
+		s = s[:10]
+	}
+	if len(s) == 10 && s[4] == '-' && s[7] == '-' {
+		return s[8:10] + "/" + s[5:7] + "/" + s[0:4]
+	}
+	return s
+}
+
+// ExportCustomerReportCSV exports one customer's statement as CSV
+// (M11-4, Python FrmCustomerReport.export, customers.py:1873):
+// Admin/Manager only (export_csv, §15 row 74 — a Supervisor may open
+// the report but must not export it). Columns in Python's order:
+// رقم الفاتورة، التاريخ، الصافي، المدفوع، المتبقي — the customer's
+// actual rows from CustomerReportFor, no totals row (Python has none).
+// Canceled invoices are SKIPPED here only (R3 SERVER-M2): Python's
+// report load filters i.IsCanceled=0 (customers.py:1620-1621), so a
+// customer with only a canceled invoice exports header-only. The
+// shared CustomerReportFor keeps them — the on-screen report shows
+// canceled rows deliberately with its ملغاة column (reports_page.html),
+// and the canceled-invoices report lists them separately.
+func (s *Store) ExportCustomerReportCSV(ctx context.Context, user *auth.User, customerID int64, from, to string) ([]byte, string, error) {
+	if user == nil {
+		return nil, "", errors.New("يلزم تسجيل الدخول")
+	}
+	if err := rbac.Require(user.Role, rbac.PermExportCSV); err != nil {
+		return nil, "", err
+	}
+	r, err := s.CustomerReportFor(ctx, user, customerID, from, to)
+	if err != nil {
+		return nil, "", err
+	}
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	// BOM so Excel opens Arabic correctly.
+	buf.WriteString("\ufeff")
+	_ = w.Write([]string{"رقم الفاتورة", "التاريخ", "الصافي", "المدفوع", "المتبقي"})
+	for _, inv := range r.Invoices {
+		if inv.Canceled {
+			continue
+		}
+		_ = w.Write([]string{
+			strconv.FormatInt(inv.InvoiceNumber, 10),
+			dateOnlyDMY(inv.InvoiceDate),
+			centsDecimal(inv.NetAmount),
+			centsDecimal(inv.PaidAmount),
+			centsDecimal(inv.Remaining),
+		})
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), "report_customer_" + from + "_to_" + to + ".csv", nil
+}

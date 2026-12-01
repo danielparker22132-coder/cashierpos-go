@@ -9,14 +9,17 @@ set and a shared name would make every page render the same body. */}}
    a nonzero count); "nav" renders the notifications bell as the nav's
    التنبيهات link (always present, count hidden at 0, active state
    kept). The audit bell uses the shield so the two bells are distinct;
-   it is Admin/Manager-only (view_audit). */}}
-{{define "bells"}}{{if eq .Variant "nav"}}<a href="/notifications"{{if eq .Page.ActiveNav "notifications"}} class="active"{{end}}>{{template "icon-bell"}} التنبيهات{{if gt .Page.UnreadNotif 0}} <span class="count num">{{.Page.UnreadNotif}}</span>{{end}}</a>{{else}}{{if can .Page.User "view_audit"}}{{if gt .Page.UnreadAudit 0}}<a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-shield"}} تنبيهات التدقيق <span class="count num">{{.Page.UnreadAudit}}</span></a>{{end}}{{end}}{{if gt .Page.UnreadNotif 0}}<a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.Page.UnreadNotif}}</span></a>{{end}}{{end}}{{end}}
+   it is Admin/Manager-only (view_audit). M10-2: the audit bell text is
+   Python's exact hub bell (hub.py _refresh_audit_badge): "تنبيه جديد:
+   N", hidden at 0, click opens the Audit screen (/audit). */}}
+{{define "bells"}}{{if eq .Variant "nav"}}<a href="/notifications"{{if eq .Page.ActiveNav "notifications"}} class="active"{{end}}>{{template "icon-bell"}} التنبيهات{{if gt .Page.UnreadNotif 0}} <span class="count num">{{.Page.UnreadNotif}}</span>{{end}}</a>{{else}}{{if can .Page.User "view_audit"}}{{if gt .Page.UnreadAudit 0}}<a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-shield"}} تنبيه جديد: <span class="count num">{{.Page.UnreadAudit}}</span></a>{{end}}{{end}}{{if gt .Page.UnreadNotif 0}}<a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.Page.UnreadNotif}}</span></a>{{end}}{{end}}{{end}}
 {{define "chrome-top"}}<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — {{.StoreName}}</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body{{if .DarkMode}} class="dark"{{end}}>
@@ -48,11 +51,11 @@ set and a shared name would make every page render the same body. */}}
   {{if can .User "view_reports"}}<a href="/reports"{{if eq .ActiveNav "reports"}} class="active"{{end}}>التقارير</a>{{end}}
   {{if can .User "view_audit"}}<a href="/audit"{{if eq .ActiveNav "audit"}} class="active"{{end}}>التدقيق</a>{{end}}
   {{template "bells" (bellCtx . "nav")}}
-  <a href="/orders"{{if eq .ActiveNav "orders"}} class="active"{{end}}>طلبات المتجر <span class="count num"{{if eq .PendingOrders 0}} hidden{{end}} id="orders-badge">{{.PendingOrders}}</span> <span class="count num evidence-badge"{{if eq .PendingEvidence 0}} hidden{{end}} id="orders-evidence-badge">{{.PendingEvidence}}</span></a>
+  <a href="/orders"{{if eq .ActiveNav "orders"}} class="active"{{end}}>طلبات المتجر <span class="count num"{{if eq .PendingOrders 0}} hidden{{end}} id="orders-badge">{{.PendingOrders}}</span></a>{{/* M10-4: the evidence chip is its own link — click opens the orders page on the evidence tab (/orders?tab=evidence), like Python's evidence chip opening the transfers tab (hub.py _open_cash). */}}<a href="/orders?tab=evidence" title="إيصالات بانتظار الاعتماد المالي"><span class="count num evidence-badge"{{if eq .PendingEvidence 0}} hidden{{end}} id="orders-evidence-badge">{{.PendingEvidence}}</span></a>
   {{if can .User "manage_users"}}<a href="/users"{{if eq .ActiveNav "users"}} class="active"{{end}}>المستخدمون</a>{{end}}
   {{if can .User "access_settings"}}<a href="/settings"{{if eq .ActiveNav "settings"}} class="active"{{end}}>الإعدادات</a>{{end}}
 </nav>
-<div id="orders-banner" class="alert warn" role="alert"{{if eq .PendingOrders 0}} style="display:none"{{end}}>{{template "icon-bell"}} تنبيه عمليات فوري — <span id="orders-banner-count">{{.PendingOrders}}</span> طلب معلق يحتاج متابعة<span id="orders-banner-evidence-wrap"{{if eq .PendingEvidence 0}} style="display:none"{{end}}>، منها <span id="orders-banner-evidence">{{.PendingEvidence}}</span> بانتظار مراجعة دليل الدفع</span> <a href="/orders">عرض الطلبات</a> <button type="button" class="btn btn-small orders-refresh-now">تحديث الآن</button></div>{{end}}
+<div id="orders-banner" class="alert warn" role="alert"{{if and (eq .PendingOrders 0) (eq .PendingEvidence 0)}} style="display:none"{{end}}>{{template "icon-bell"}} تنبيه عمليات فوري — <span id="orders-banner-count">{{.PendingOrders}}</span> طلب معلق يحتاج متابعة<span id="orders-banner-evidence-wrap"{{if eq .PendingEvidence 0}} style="display:none"{{end}}>. تنبيه عمليات فوري: يوجد <span id="orders-banner-evidence">{{.PendingEvidence}}</span> إيصال تحويل إلكتروني بانتظار الاعتماد المالي.</span> <a href="/orders">عرض الطلبات</a> <button type="button" class="btn btn-small orders-refresh-now">تحديث الآن</button></div>{{end}}
 <main>
 {{end}}
 
@@ -191,9 +194,12 @@ set and a shared name would make every page render the same body. */}}
       var n=res[0].pendingCount||0, e=res[1].pendingEvidence||0;
       // PR-M2: the poll toggles visibility, mirroring the topbar bells
       // and the banner — a zero count hides the span, it never shows "0".
+      // M10-3: the banner is Python's evidence banner — visible when
+      // there is anything pending OR any evidence waiting (Python shows
+      // it whenever evidence > 0, even with zero pending orders).
       if(badge){badge.textContent=n;badge.hidden=n===0;}
       if(evBadge){evBadge.textContent=e;evBadge.hidden=e===0;}
-      if(banner){banner.style.display=n>0?'':'none';}
+      if(banner){banner.style.display=(n>0||e>0)?'':'none';}
       if(bannerCount){bannerCount.textContent=n;}
       if(bannerEv){bannerEv.textContent=e;}
       if(bannerEvWrap){bannerEvWrap.style.display=e>0?'':'none';}

@@ -95,6 +95,11 @@ func New(st *store.Store) (*Server, error) {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"egp": func(c money.Cents) string { return money.FormatEGP(c) },
 		"qty": func(q money.Qty) string { return money.FormatQty(q) },
+		// dateAr renders a stored datetime as "dd/MM/yyyy HH:mm"
+		// (M9-3: Python print_invoice.py:138 format_date_ar for the
+		// later-payments dates on the printed receipt; unparseable
+		// values pass through unchanged).
+		"dateAr": func(v string) string { return store.FormatDateAr(v) },
 		// signedQty renders a stocktake difference with an explicit
 		// sign: "+5" surplus, "-5" shortage, plain "0" (M7-3, Python
 		// stocktake.py:533-536: sign = "+" if diff > 0, "0" for zero;

@@ -160,14 +160,16 @@ func TestFix12SendLogSkipRows(t *testing.T) {
 	}
 
 	// Disabled type: the trigger fires, the recipient gets nothing, but a
-	// skipped_disabled row records it.
+	// skipped_disabled row records it. M10 P-20: the recipient is a
+	// linked buyer (customer-role account) — staff sellers are never
+	// targets, so the per-user disable is exercised on the buyer.
 	env := b1SaleEnvSetup(t, s)
 	pid := testProduct(t, s, "سكر", 1000, 2000, 10000)
 	b1OpenShiftFor(t, s, env.cashier)
-	b1CashCustomerSale(t, s, env, env.cashier, pid, 1000)
-	// The seeded cashier for the sale is env.cashier (b1cashier); disable
-	// price_drop for them and drop the price.
-	if err := s.SetUserNotificationSetting(ctx, env.cashier, env.cashier.UserName, NotifPriceDrop, false); err != nil {
+	buyer, custID := h2LinkedBuyer(t, s, "fix12buyer", "مشتري fix12")
+	h2NamedCustomerSale(t, s, env.ctx, env.cashier, custID, pid, 1000)
+	// Disable price_drop for the buyer and drop the price.
+	if err := s.SetUserNotificationSetting(ctx, buyer, buyer.UserName, NotifPriceDrop, false); err != nil {
 		t.Fatalf("SetUserNotificationSetting: %v", err)
 	}
 	sent, err := s.NotifyPriceDrop(ctx, admin, pid, "سكر", 2000, 1500)
@@ -175,14 +177,14 @@ func TestFix12SendLogSkipRows(t *testing.T) {
 		t.Fatalf("NotifyPriceDrop: %v", err)
 	}
 	if sent != 0 {
-		t.Fatalf("NotifyPriceDrop sent = %d, want 0 (only seller disabled)", sent)
+		t.Fatalf("NotifyPriceDrop sent = %d, want 0 (only recipient disabled)", sent)
 	}
-	if n := sendLogStatuses(t, s, env.cashier.UserName, "skipped_disabled"); n != 1 {
-		t.Fatalf("skipped_disabled rows for %s = %d, want 1", env.cashier.UserName, n)
+	if n := sendLogStatuses(t, s, buyer.UserName, "skipped_disabled"); n != 1 {
+		t.Fatalf("skipped_disabled rows for %s = %d, want 1", buyer.UserName, n)
 	}
 	// Re-enable and re-drop to a new price: delivery works again (the skip
 	// row must not block the real dedupe key).
-	if err := s.SetUserNotificationSetting(ctx, env.cashier, env.cashier.UserName, NotifPriceDrop, true); err != nil {
+	if err := s.SetUserNotificationSetting(ctx, buyer, buyer.UserName, NotifPriceDrop, true); err != nil {
 		t.Fatal(err)
 	}
 	sent, err = s.NotifyPriceDrop(ctx, admin, pid, "سكر", 1500, 1400)

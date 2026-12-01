@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -35,6 +36,12 @@ func (s *Server) registerSalesRoutes(m *http.ServeMux) {
 	// own-only), and sale_print.html carries no profit/buy-price
 	// fields, so a warehouse user who may view an invoice may print it.
 	m.HandleFunc("/sales/{id}/print", s.RequireLogin(s.handleSalePrint))
+	// M9-1/M9-2: WhatsApp share — GET asks for the number FIRST
+	// (pre-filled with the stored customer phone), POST validates it
+	// and builds the wa.me link. RequireLogin, like print: the
+	// handler enforces the same GetInvoice visibility as the detail
+	// page, and the entered number is transient (never stored).
+	m.HandleFunc("/sales/{id}/whatsapp", s.RequireLogin(s.handleSaleWhatsApp))
 	// --- Products (HTML) ---
 	m.HandleFunc("/products", s.RequirePerm(rbac.PermViewProducts, s.handleProductsList))
 	m.HandleFunc("/products/new", s.RequirePerm(rbac.PermManageProducts, s.handleProductForm))
@@ -168,7 +175,7 @@ func apiErrInternal(w http.ResponseWriter, r *http.Request, err error) {
 func productJSON(p *store.Product, u *auth.User) map[string]any {
 	m := map[string]any{
 		"id": p.ID, "barcode": p.Barcode, "name": p.Name, "category": p.Category,
-		"retail_price": int64(p.RetailPrice),
+		"retail_price":    int64(p.RetailPrice),
 		"wholesale_price": int64(p.WholesalePrice), "bulk_price": int64(p.BulkPrice),
 		"quantity": int64(p.Quantity), "min_quantity": int64(p.MinQuantity),
 		"unit": p.Unit, "expiry_date": p.ExpiryDate, "is_weighted": p.IsWeighted,
@@ -393,8 +400,80 @@ func (s *Server) handleSalePrint(w http.ResponseWriter, r *http.Request) {
 		s.renderErr(w, r, "طباعة الفاتورة", err)
 		return
 	}
+	// M9-3: later payments on the printed receipt (Python
+	// print_invoice.py:61 later_payments — at-sale payment excluded,
+	// 'مرتجع' rows stay). M9-1: receipt-image data for the client-side
+	// canvas PNG (same thermal layout as Python receipt_html).
+	receiptJSON, _ := json.Marshal(store.ReceiptImageDataFor(s.Store.GetSetting("store_name"), inv))
 	_ = s.render(w, r, "sale_print.html", Page{Title: fmt.Sprintf("طباعة فاتورة %d", inv.Summary.Number),
-		Data: map[string]any{"invoice": inv}})
+		Data: map[string]any{"invoice": inv, "laterPayments": store.LaterPayments(inv.Payments),
+			"receiptJSON": template.JS(receiptJSON)}})
+}
+
+// --- M9 WhatsApp share ---
+
+// handleSaleWhatsApp serves the WhatsApp share for one invoice
+// (M9-1/M9-2, Python print_invoice.py:827 share_invoice_whatsapp).
+// GET renders the form: the number is asked FIRST, pre-filled with
+// the stored customer phone verbatim whenever it has any non-zero
+// digit (empty only for an empty / all-zero / digit-less stored
+// phone). POST validates the entered number and builds the wa.me link
+// carrying the receipt summary text. The entered number is TRANSIENT:
+// it is used only to build the link in this request, never persisted
+// to the DB and never written to any customer record. Cancel/empty is
+// a plain refusal with an Arabic message; an invalid number is
+// refused with Python's warning, and no link is built either way.
+func (s *Server) handleSaleWhatsApp(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	id, err := pathID(r, "id")
+	if err != nil {
+		s.renderErr(w, r, "إرسال واتساب", err)
+		return
+	}
+	inv, err := s.Store.GetInvoice(r.Context(), u, id)
+	if err != nil {
+		if errors.Is(err, store.ErrInvoiceForbidden) {
+			s.deny(w, r, err.Error())
+			return
+		}
+		s.renderErr(w, r, "إرسال واتساب", err)
+		return
+	}
+	storeName := s.Store.GetSetting("store_name")
+	if storeName == "" {
+		storeName = store.DefaultStoreName
+	}
+	shareText := store.InvoiceShareText(storeName, inv)
+	data := map[string]any{
+		"invoice":      inv,
+		"defaultPhone": store.DefaultWhatsAppPhone(inv.CustomerPhone),
+		"shareText":    shareText,
+	}
+	if r.Method != http.MethodPost {
+		_ = s.render(w, r, "sale_whatsapp.html", Page{Title: fmt.Sprintf("إرسال فاتورة %d واتساب", inv.Summary.Number),
+			ActiveNav: "sales", Data: data})
+		return
+	}
+	entered := strings.TrimSpace(r.FormValue("phone"))
+	if entered == "" {
+		_ = s.render(w, r, "sale_whatsapp.html", Page{Title: fmt.Sprintf("إرسال فاتورة %d واتساب", inv.Summary.Number),
+			ActiveNav: "sales", Error: store.ErrWhatsAppPhoneEmpty, Data: data})
+		return
+	}
+	normalized := store.UsableWhatsAppNumber(entered)
+	if normalized == "" {
+		// Keep the rejected entry in the field so the user edits it
+		// (Python: validation happens on accept, the user edits in
+		// the prompt).
+		data["defaultPhone"] = entered
+		_ = s.render(w, r, "sale_whatsapp.html", Page{Title: fmt.Sprintf("إرسال فاتورة %d واتساب", inv.Summary.Number),
+			ActiveNav: "sales", Error: store.ErrWhatsAppPhoneInvalid, Data: data})
+		return
+	}
+	data["shareURL"] = store.WhatsAppShareURL(normalized, shareText)
+	data["phone"] = normalized
+	_ = s.render(w, r, "sale_whatsapp.html", Page{Title: fmt.Sprintf("إرسال فاتورة %d واتساب", inv.Summary.Number),
+		ActiveNav: "sales", Notice: "تم تجهيز رابط واتساب — اضغط «فتح واتساب» لإرسال نص الفاتورة، وحمّل صورة الفاتورة من صفحة الطباعة والصقها في المحادثة.", Data: data})
 }
 
 // --- Products HTML ---
@@ -1495,7 +1574,7 @@ func (s *Server) handleAPISaleGet(w http.ResponseWriter, r *http.Request) {
 		lm := map[string]any{
 			"product_id": ln.ProductID, "product_name": ln.ProductName,
 			"quantity": int64(ln.Qty), "unit_price": int64(ln.UnitPrice),
-			"item_discount": int64(ln.ItemDiscount),
+			"item_discount":  int64(ln.ItemDiscount),
 			"promo_discount": int64(ln.PromoDiscount), "free_qty": int64(ln.FreeQty),
 			"total": int64(ln.TotalPrice), "is_weighted": ln.IsWeighted,
 		}

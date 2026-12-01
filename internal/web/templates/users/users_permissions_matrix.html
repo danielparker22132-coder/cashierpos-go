@@ -1,0 +1,26 @@
+{{template "chrome-top" .}}
+
+<h1>مصفوفة الصلاحيات</h1>
+<p class="hint">كل صف صلاحية من كتالوج النظام ({{len .Data.Matrix}} صلاحية) — المدير = مدير النظام في كل الصلاحيات. اختر دورًا لعرض ملخصه أسفل المصفوفة.</p>
+<p>{{range .Data.Roles}}<a href="/users/permissions-matrix?role={{.Role}}"{{if eq .Role $.Data.Role}} class="strong"{{end}}>{{.Label}}</a> · {{end}}<a href="/users">عودة للمستخدمين</a></p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>الصلاحية</th>{{range .Data.Roles}}<th>{{.Label}}</th>{{end}}</tr></thead>
+  <tbody>
+  {{range $row := .Data.Matrix}}<tr>
+    <td>{{$row.Label}} <span class="hint">({{$row.Perm}})</span></td>
+    {{range $row.Cells}}<td>{{if .}}<span class="state-yes">{{template "icon-check"}}</span>{{else}}<span class="state-no">{{template "icon-x"}}</span>{{end}}</td>{{end}}
+  </tr>{{end}}
+  </tbody>
+</table>
+</div>
+
+<h2>ملخص صلاحيات الدور: {{.Data.RoleName}}</h2>
+<div class="table-wrap">
+<table><tr><th>الصلاحية</th><th>مسموح</th></tr>
+{{range .Data.Summary}}<tr><td>{{.Label}} <span class="hint">({{.Perm}})</span></td><td>{{if .Allowed}}<span class="state-yes">{{template "icon-check"}}</span>{{else}}<span class="state-no">{{template "icon-x"}}</span>{{end}}</td></tr>{{end}}
+</table>
+</div>
+<p><a href="/users">عودة للمستخدمين</a></p>
+
+{{template "chrome-bottom" .}}

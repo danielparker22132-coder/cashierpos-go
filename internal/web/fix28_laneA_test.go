@@ -49,8 +49,10 @@ func TestFix28LaneA_LogoutEndsSession(t *testing.T) {
 	e.seedUsers()
 	c := newClient(t, false)
 	st, loc, _ := e.loginPOST(c, "cashier", cashierPass)
-	if st != http.StatusSeeOther || loc != "/hub" {
-		t.Fatalf("login: want 303 to /hub, got %d loc %q", st, loc)
+	// M12 X-17: a cashier with no open shift lands on /shifts first
+	// (Python main.py _open_cashier), not the hub.
+	if st != http.StatusSeeOther || loc != "/shifts" {
+		t.Fatalf("login: want 303 to /shifts, got %d loc %q", st, loc)
 	}
 	// One live session row for cashier before logout.
 	var before int

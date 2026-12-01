@@ -20,7 +20,7 @@
 {{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}<label>نوع البيع <input name="sale_type" value="{{.Data.SaleType}}" placeholder="retail / wholesale (فارغ = الكل)"></label>
 <span>عرض صافي الربح:</span> <label><input type="radio" name="profit_view" value="before"{{if eq .Data.ProfitView "before"}} checked{{end}}> قبل المصروفات</label> <label><input type="radio" name="profit_view" value="after"{{if ne .Data.ProfitView "before"}} checked{{end}}> بعد المصروفات</label>{{end}}
 <button type="submit">عرض</button>
-<a href="/reports/export?kind={{.Data.Kind}}&from={{.Data.From}}&to={{.Data.To}}{{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}&sale_type={{.Data.SaleType}}&profit_view={{.Data.ProfitView}}{{end}}">{{template "icon-upload"}} تصدير CSV</a>
+<a href="/reports/export?kind={{.Data.Kind}}&from={{.Data.From}}&to={{.Data.To}}{{if eq .Data.Kind "customer"}}&customer_id={{if .Data.Customer}}{{.Data.Customer.CustomerID}}{{end}}{{end}}{{if or (eq .Data.Kind "profit") (eq .Data.Kind "profit-analysis")}}&sale_type={{.Data.SaleType}}&profit_view={{.Data.ProfitView}}{{end}}">{{template "icon-upload"}} تصدير CSV</a>
 </div></form>
 {{end}}
 
@@ -85,6 +85,7 @@
 
 {{if eq .Data.Kind "customer"}}{{with .Data.Customer}}
 <h2>تقرير عميل: {{.CustomerName}} ({{.Phone}})</h2>
+<p><button onclick="window.print()">{{template "icon-printer"}} طباعة كشف الحساب</button></p>
 <p>الرصيد الحي: {{egp .Balance}} | حد الائتمان: {{egp .CreditLimit}} | فواتير الفترة: {{.InvoiceCount}} | مبيعات الفترة: {{egp .TotalSales}} | مدفوعات الفترة: {{egp .TotalPaid}}</p>
 {{if .Invoices}}<h3>الفواتير</h3><div class="table-wrap"><table><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الصافي</th><th>المدفوع</th><th>المتبقي</th><th>ملغاة</th></tr>
 {{range .Invoices}}<tr><td><a href="/sales/{{.InvoiceID}}">{{.InvoiceNumber}}</a></td><td>{{ledgerTime .InvoiceDate}}</td><td class="num">{{egp .NetAmount}}</td><td class="num">{{egp .PaidAmount}}</td><td class="num">{{egp .Remaining}}</td><td>{{if .Canceled}}نعم{{else}}لا{{end}}</td></tr>{{end}}</table></div>{{end}}

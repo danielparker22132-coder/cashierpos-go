@@ -3,9 +3,21 @@
 <h1>إعدادات تنبيهاتي</h1>
 <p>أوقف أي نوع لا تريد استلامه. الإعداد الافتراضي: كل الأنواع مفعّلة</p>
 <form method="post" class="form">
-{{range .Data}}<label><input type="checkbox" name="type_{{.Type}}" value="1"{{if .Enabled}} checked{{end}}>
+{{range .Data.User}}<label><input type="checkbox" name="type_{{.Type}}" value="1"{{if .Enabled}} checked{{end}}>
 {{if eq .Type "price_drop"}}انخفاض سعر{{else if eq .Type "offer"}}عرض{{else if eq .Type "custom"}}مخصص{{else if eq .Type "scheduled"}}مجدول{{else if eq .Type "low_stock"}}مخزون منخفض{{else if eq .Type "audit_alert"}}تنبيه تدقيق{{else}}{{.Type}}{{end}}
 </label>{{end}}
+{{if .Data.CanManage}}
+<h2>الإعدادات العامة (للمدير)</h2>
+<p class="hint">المفاتيح العامة توقف نوع الإشعار عن الجميع؛ القوالب هي نص الإشعار التلقائي. العناصر المتاحة في القوالب: {product} {old_price} {new_price} {offer} — أي عنصر آخر يُرفض. ترك القالب فارغًا يعيده إلى النص الافتراضي.</p>
+<label><input type="checkbox" name="global_price_drop_enabled" value="1"{{if .Data.Global.PriceDropEnabled}} checked{{end}}> تفعيل إشعارات انخفاض السعر للجميع</label>
+<label><input type="checkbox" name="global_offer_enabled" value="1"{{if .Data.Global.OfferEnabled}} checked{{end}}> تفعيل إشعارات العروض للجميع</label>
+<label>قالب انخفاض السعر
+<textarea name="template_price_drop" rows="3">{{.Data.Global.TemplatePriceDrop}}</textarea></label>
+<label>قالب العرض
+<textarea name="template_offer" rows="3">{{.Data.Global.TemplateOffer}}</textarea></label>
+<label>قالب مخصص
+<textarea name="template_custom" rows="3">{{.Data.Global.TemplateCustom}}</textarea></label>
+{{end}}
 <button type="submit" class="btn-primary">حفظ الإعدادات</button>
 </form>
 <p><a href="/notifications">عودة للتنبيهات</a></p>

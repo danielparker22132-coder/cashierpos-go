@@ -50,6 +50,29 @@
 {{end}}
 {{end}}
 
+{{/* M12 X-13/P-14: counted-cash close of the day (Python close.py
+   close_day). Three states: (1) no shift in the day — the day cannot
+   be closed; (2) shifts exist but no close recorded yet — the counted
+   cash is entered (the field is NEVER pre-filled with the computed
+   amount, Python D-07); (3) a close recorded — actual / expected /
+   diff / status / who, read back from the stored record. */}}
+<h2>إغلاق اليوم</h2>
+{{if .Data.LastClose}}{{with .Data.LastClose}}
+<p>فرق الكاش: {{egp .Difference}} — إغلاق اليوم {{.Date}} بواسطة {{.Username}} — الفعلي: {{egp .Actual}} — المتوقع: {{egp .Expected}} ({{.Status}})</p>
+{{end}}{{end}}
+{{if .Data.Report}}
+{{if .Data.Report.Shifts}}
+{{if not .Data.LastClose}}<p>فرق الكاش: — (لم يُغلق هذا اليوم بعد) — أدخل النقدية الفعلية في الدرج لإغلاق اليوم</p>{{end}}
+<form method="post" action="/dailyclose/close" class="form inline">
+  <input type="hidden" name="date" value="{{.Data.Date}}">
+  <label>النقدية الفعلية في الدرج (ج.م) <input name="actual" required inputmode="decimal"></label>
+  <button type="submit" class="btn btn-primary">إغلاق اليوم</button>
+</form>
+{{else}}
+<p>لا يوجد شيفت في هذا اليوم — لا يمكن إغلاق اليوم لأنه لا يوجد درج نقدية لمقارنة النقدية الفعلية به</p>
+{{end}}
+{{end}}
+
 <h2>تقارير متقدمة</h2>
 <form method="get" action="/dailyclose" class="form inline">
   <input type="hidden" name="date" value="{{.Data.Date}}">

@@ -1,0 +1,30 @@
+{{template "chrome-top" .}}
+{{$inv := index .Data "invoice"}}
+<h1>إرسال فاتورة {{$inv.Summary.Number}} واتساب</h1>
+<p>العميل: {{$inv.Summary.CustomerName}} — الصافي: {{egp $inv.Summary.Net}}</p>
+{{if index .Data "shareURL"}}
+  {{/* M9-2: link built — the number was asked FIRST on the form
+     below and is transient (never stored). */}}
+  <p><a href="{{index .Data "shareURL"}}" target="_blank" rel="noopener" class="btn-primary">فتح واتساب</a></p>
+  <p class="hint">سيفتح واتساب بنص الفاتورة على الرقم {{index .Data "phone"}}. حمّل صورة الفاتورة من <a href="/sales/{{$inv.Summary.ID}}/print">صفحة الطباعة</a> والصقها في المحادثة.</p>
+  <h2>نص الفاتورة الذي سيُرسل</h2>
+  <pre dir="rtl">{{index .Data "shareText"}}</pre>
+  <p><a href="/sales/{{$inv.Summary.ID}}/print">عودة للطباعة</a> | <a href="/sales/{{$inv.Summary.ID}}">عودة للفاتورة</a></p>
+{{else}}
+  {{/* M9-2: the number is asked FIRST, before any share link is
+     built. Pre-filled with the stored customer phone verbatim
+     whenever it has any non-zero digit (empty only for an empty /
+     all-zero / digit-less stored phone). The entered number is
+     transient — used only to build the wa.me link, never saved. */}}
+  <form method="post" action="/sales/{{$inv.Summary.ID}}/whatsapp" class="form">
+    <label>رقم هاتف العميل:
+      <input type="tel" name="phone" dir="ltr" inputmode="tel" value="{{index .Data "defaultPhone"}}" placeholder="01xxxxxxxxx">
+    </label>
+    <p class="hint">أدخل رقم الواتساب أولاً — يُستخدم لبناء الرابط فقط ولا يُحفظ.</p>
+    <button type="submit" class="btn-primary">تجهيز رابط واتساب</button>
+  </form>
+  <h2>نص الفاتورة الذي سيُرسل</h2>
+  <pre dir="rtl">{{index .Data "shareText"}}</pre>
+  <p><a href="/sales/{{$inv.Summary.ID}}/print">عودة للطباعة</a></p>
+{{end}}
+{{template "chrome-bottom" .}}

@@ -10,12 +10,19 @@ import (
 
 // Parity fix PR-H2 + PR-L2 tests.
 //
-// PR-H2: price-drop / offer triggers must fire for staff sellers whose
-// only sales were to the seeded cash customer (Customers ID 1). The old
-// audienceRecipients product branch filtered CustomerID<>1, which
-// excluded exactly those sales.
-// PR-L2: a trigger that reaches nobody must leave no 'sent' definition
-// row behind (it would read as delivered in the admin manage view).
+// M10 P-20 REWRITE (2026-12-01): PR-H2's staff-seller reading of the
+// "product:" audience is OVERTURNED — it contradicts Python, the spec
+// for this lane. Python app/notifications.py resolve_targets
+// (lines 13-35, _cart_holder_ids/_previous_buyer_ids): price-drop /
+// offer notifications go ONLY to customer-role ("User") accounts that
+// (a) hold the product in their local CustomerCarts cart, or (b) are
+// linked (Users.CustomerID) to a Customers row that bought the product
+// in a non-canceled local invoice — and the generic cash customer
+// (CustomerID=1) is EXCLUDED from the buyer leg. A sale to cash
+// customer 1 therefore targets NOBODY (there is no login account to
+// notify), and a staff seller is never a target. The tests below now
+// pin the Python rule; the PR-L2 half (empty audience leaves no 'sent'
+// definition row; dedupe lives in NotificationSendLog) is unchanged.
 // Dedupe must survive the fix: it lives in NotificationSendLog
 // UNIQUE(UserName, EventKey), not in the definition row.
 
@@ -67,10 +74,39 @@ func h2DropPrice(t *testing.T, s *Store, admin *auth.User, p *Product, newRetail
 	}
 }
 
+// h2LinkedBuyer creates a customer-role ("User") login account linked to
+// a new Customers row — the Python "previous buyer" (notifications.py
+// _previous_buyer_ids: Users.CustomerID links the login account to the
+// Customers row that bought the product). Returns the user + customer id.
+func h2LinkedBuyer(t *testing.T, s *Store, username, customerName string) (*auth.User, int64) {
+	t.Helper()
+	custID := testCustomer(t, s, customerName)
+	u := b2TestUser(t, s, username, auth.RoleCustomer)
+	if _, err := s.DB.Exec(`UPDATE Users SET CustomerID=? WHERE UserID=?`, custID, u.ID); err != nil {
+		t.Fatalf("link buyer user: %v", err)
+	}
+	return u, custID
+}
+
+// h2NamedCustomerSale sells qty of pid to the named customer (the
+// cashier sells; an open shift for the cashier is the caller's job).
+func h2NamedCustomerSale(t *testing.T, s *Store, ctx context.Context, cashier *auth.User, customerID, pid int64, qty money.Qty) {
+	t.Helper()
+	if _, err := s.CreateInvoice(ctx, cashier, CreateInvoiceInput{
+		CustomerID: customerID, SaleType: "retail", PaymentMethod: "Cash",
+		Lines: []SaleLineInput{{ProductID: pid, Qty: qty}},
+	}); err != nil {
+		t.Fatalf("named-customer sale: %v", err)
+	}
+}
+
 // TestParityFixH2CashCustomerPriceDrop: cash-customer-only prior sale,
-// then a 2000 -> 1500 price drop. The selling cashier must get the
-// alert (unread 0 -> 1); the admin manage view must show exactly one
-// price_drop definition.
+// then a 2000 -> 1500 price drop. M10 P-20: the cash customer
+// (CustomerID=1) is EXCLUDED from the previous-buyer leg and has no
+// login account, so the drop targets NOBODY — sent 0, no definition
+// row (PR-L2), and the selling cashier gets nothing. The positive leg:
+// a named customer WITH a linked login account buys, and the next drop
+// reaches exactly that account.
 func TestParityFixH2CashCustomerPriceDrop(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -86,8 +122,30 @@ func TestParityFixH2CashCustomerPriceDrop(t *testing.T) {
 	}
 
 	h2DropPrice(t, s, admin, p, 1500)
-	if n := inboxCount(t, s, cashier); n != 1 {
-		t.Fatalf("cashier unread after drop = %d, want 1 (PR-H2)", n)
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after cash-only drop = %d, want 0 (M10 P-20: sellers are not targets, cash customer is excluded)", n)
+	}
+	if n := h2DefCount(t, s, NotifPriceDrop); n != 0 {
+		t.Fatalf("price_drop definition rows after cash-only drop = %d, want 0 (PR-L2: reached nobody)", n)
+	}
+
+	// Positive leg: the linked buyer buys, the next drop reaches them.
+	// (Direct NotifyPriceDrop: UpdateProduct cannot drop retail below
+	// the 1500 wholesale price — price-order validation.)
+	buyer, custID := h2LinkedBuyer(t, s, "h2buyer", "مشتري h2")
+	h2NamedCustomerSale(t, s, ctx, cashier, custID, p.ID, 1000)
+	sent, err := s.NotifyPriceDrop(ctx, admin, p.ID, "سكر", 1500, 1200)
+	if err != nil {
+		t.Fatalf("NotifyPriceDrop: %v", err)
+	}
+	if sent != 1 {
+		t.Fatalf("NotifyPriceDrop sent = %d, want 1", sent)
+	}
+	if n := inboxCount(t, s, buyer); n != 1 {
+		t.Fatalf("buyer unread after drop = %d, want 1", n)
+	}
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after buyer drop = %d, want 0", n)
 	}
 	if n := h2DefCount(t, s, NotifPriceDrop); n != 1 {
 		t.Fatalf("price_drop definition rows = %d, want 1", n)
@@ -96,7 +154,7 @@ func TestParityFixH2CashCustomerPriceDrop(t *testing.T) {
 		t.Fatalf("admin list price_drop rows = %d, want 1", n)
 	}
 	// The inbox row is the price-drop alert for this product.
-	inbox, err := s.ListInbox(ctx, cashier, 10)
+	inbox, err := s.ListInbox(ctx, buyer, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +163,10 @@ func TestParityFixH2CashCustomerPriceDrop(t *testing.T) {
 	}
 }
 
-// TestParityFixH2NamedCustomerPriceDrop: same flow for a named customer
-// (the pre-fix working path) — must keep working after the filter removal.
+// TestParityFixH2NamedCustomerPriceDrop: a named customer WITHOUT a
+// linked login account is never a target (Python: "a linked Customers
+// row with NO login account is never a target"); link the login and the
+// next drop reaches it.
 func TestParityFixH2NamedCustomerPriceDrop(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -116,23 +176,41 @@ func TestParityFixH2NamedCustomerPriceDrop(t *testing.T) {
 	b1OpenShiftFor(t, s, cashier)
 
 	namedID := testCustomer(t, s, "عميل مسجل")
-	res, err := s.CreateInvoice(ctx, cashier, CreateInvoiceInput{
-		CustomerID: namedID, SaleType: "retail", PaymentMethod: "Cash",
-		Lines: []SaleLineInput{{ProductID: p.ID, Qty: 1000}},
-	})
-	if err != nil {
-		t.Fatalf("named-customer sale: %v", err)
-	}
-	_ = res
+	h2NamedCustomerSale(t, s, ctx, cashier, namedID, p.ID, 1000)
 
 	h2DropPrice(t, s, admin, p, 1500)
-	if n := inboxCount(t, s, cashier); n != 1 {
-		t.Fatalf("cashier unread after drop = %d, want 1", n)
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after drop = %d, want 0", n)
+	}
+	if n := h2DefCount(t, s, NotifPriceDrop); n != 0 {
+		t.Fatalf("price_drop definition rows = %d, want 0 (no login account to notify)", n)
+	}
+
+	// Link a login account to the same customer; the next drop fires.
+	// (Direct NotifyPriceDrop: UpdateProduct cannot drop retail below
+	// the 1500 wholesale price — price-order validation.)
+	buyer := b2TestUser(t, s, "h2buyer2", auth.RoleCustomer)
+	if _, err := s.DB.Exec(`UPDATE Users SET CustomerID=? WHERE UserID=?`, namedID, buyer.ID); err != nil {
+		t.Fatalf("link buyer user: %v", err)
+	}
+	sent, err := s.NotifyPriceDrop(ctx, admin, p.ID, "أرز", 1500, 1200)
+	if err != nil {
+		t.Fatalf("NotifyPriceDrop: %v", err)
+	}
+	if sent != 1 {
+		t.Fatalf("NotifyPriceDrop sent = %d, want 1", sent)
+	}
+	if n := inboxCount(t, s, buyer); n != 1 {
+		t.Fatalf("buyer unread after drop = %d, want 1", n)
+	}
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after drop = %d, want 0", n)
 	}
 }
 
 // TestParityFixH2CashCustomerOffer: a live offer targeting a product
-// whose only sale was to the cash customer must reach the seller.
+// whose only sale was to the cash customer reaches nobody (M10 P-20);
+// a linked buyer of the same product gets the next live offer.
 func TestParityFixH2CashCustomerOffer(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -151,11 +229,32 @@ func TestParityFixH2CashCustomerOffer(t *testing.T) {
 		t.Fatalf("CreateOffer live: %v", err)
 	}
 	_ = offer
-	if n := inboxCount(t, s, cashier); n != 1 {
-		t.Fatalf("cashier unread after live offer = %d, want 1 (PR-H2)", n)
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after cash-only live offer = %d, want 0 (M10 P-20)", n)
 	}
 	if n := inboxCount(t, s, admin); n != 0 {
-		t.Fatalf("admin unread after product-targeted offer = %d, want 0 (never sold it)", n)
+		t.Fatalf("admin unread after cash-only live offer = %d, want 0", n)
+	}
+	if n := h2DefCount(t, s, NotifOffer); n != 0 {
+		t.Fatalf("offer definition rows after cash-only offer = %d, want 0 (PR-L2)", n)
+	}
+
+	// Positive leg: the linked buyer buys, the next live offer fires.
+	buyer, custID := h2LinkedBuyer(t, s, "h2buyer3", "مشتري زيت")
+	h2NamedCustomerSale(t, s, ctx, cashier, custID, p.ID, 1000)
+	offer2, err := s.CreateOffer(ctx, admin, OfferInput{
+		Name: "عرض الزيت 2", Type: OfferProductPct, Percent: 10, IsActive: true,
+		Targets: []OfferTarget{{TargetType: "product", TargetID: p.ID}},
+	})
+	if err != nil {
+		t.Fatalf("CreateOffer live 2: %v", err)
+	}
+	_ = offer2
+	if n := inboxCount(t, s, buyer); n != 1 {
+		t.Fatalf("buyer unread after live offer = %d, want 1", n)
+	}
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after live offer = %d, want 0", n)
 	}
 	if n := h2DefCount(t, s, NotifOffer); n != 1 {
 		t.Fatalf("offer definition rows = %d, want 1", n)
@@ -163,8 +262,14 @@ func TestParityFixH2CashCustomerOffer(t *testing.T) {
 }
 
 // TestParityFixL2EmptyDefinitionSkipped covers the PR-L2 shape and
-// re-verifies every dedupe case the fix could regress:
-//   - price drop with no prior sellers: sent 0, no definition row.
+// re-verifies every dedupe case the fix could regress (M10 P-20: the
+// "buyer" below is a customer-role account linked to the buying
+// customer — staff sellers are never targets, and the cash customer
+// (ID 1) is excluded):
+//   - price drop with no cart holders / previous buyers: sent 0, no
+//     definition row; the same drop after a cash-only sale: still
+//     sent 0 (cash customer excluded); after a linked-buyer sale:
+//     sent 1, exactly one definition row.
 //   - same price drop repeated: deduped, sent 0, still exactly one
 //     definition row (the first, real one) — no phantom second row.
 //   - low-stock same product + same quantity: deduped, no new row;
@@ -172,7 +277,8 @@ func TestParityFixH2CashCustomerOffer(t *testing.T) {
 //   - offer create-inactive: nothing; edit newly-live: fires once;
 //     live -> live edit: nothing; re-activation: nothing (per-offer
 //     dedupe), and no phantom definition row from the re-activation.
-//   - live offer targeting a product nobody sold: sent 0, no row.
+//   - live offer targeting a product nobody ever bought: sent 0,
+//     no row.
 func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -185,13 +291,14 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	p := b1MustProduct(t, s, admin, "سكر") // retail 2000
 	b1OpenShiftFor(t, s, cashier)
 
-	// 1. Price drop with no prior sellers: sent 0, no definition row.
+	// 1. Price drop with no cart holders / previous buyers: sent 0,
+	// no definition row.
 	sent, err := s.NotifyPriceDrop(ctx, admin, p.ID, "سكر", 2000, 1500)
 	if err != nil {
-		t.Fatalf("NotifyPriceDrop (no sellers): %v", err)
+		t.Fatalf("NotifyPriceDrop (no targets): %v", err)
 	}
 	if sent != 0 {
-		t.Fatalf("sent = %d, want 0 (no prior sellers)", sent)
+		t.Fatalf("sent = %d, want 0 (no cart holders / previous buyers)", sent)
 	}
 	if n := h2DefCount(t, s, NotifPriceDrop); n != 0 {
 		t.Fatalf("price_drop definition rows = %d, want 0 (PR-L2)", n)
@@ -200,14 +307,28 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 		t.Fatalf("admin list price_drop rows = %d, want 0 (PR-L2)", n)
 	}
 
-	// 2. Cash-customer sale, then the same drop: fires once.
+	// 2. Cash-customer sale, then the same drop: M10 P-20 — reaches
+	// nobody (cash customer excluded, seller is not a target).
 	b1CashCustomerSale(t, s, b1SaleEnv{ctx: ctx, admin: admin, cashier: cashier}, cashier, p.ID, 1000)
 	sent, err = s.NotifyPriceDrop(ctx, admin, p.ID, "سكر", 2000, 1500)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if sent != 0 {
+		t.Fatalf("sent = %d, want 0 after cash-only sale", sent)
+	}
+	if n := h2DefCount(t, s, NotifPriceDrop); n != 0 {
+		t.Fatalf("price_drop definition rows = %d, want 0 (PR-L2)", n)
+	}
+	// The same drop after a linked-buyer sale: fires once to the buyer.
+	buyer, custID := h2LinkedBuyer(t, s, "h2buyer4", "مشتري L2")
+	h2NamedCustomerSale(t, s, ctx, cashier, custID, p.ID, 1000)
+	sent, err = s.NotifyPriceDrop(ctx, admin, p.ID, "سكر", 2000, 1500)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if sent != 1 {
-		t.Fatalf("sent = %d, want 1 after cash sale", sent)
+		t.Fatalf("sent = %d, want 1 after linked-buyer sale", sent)
 	}
 	if n := h2DefCount(t, s, NotifPriceDrop); n != 1 {
 		t.Fatalf("price_drop definition rows = %d, want 1", n)
@@ -224,8 +345,8 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	if n := h2DefCount(t, s, NotifPriceDrop); n != 1 {
 		t.Fatalf("price_drop definition rows after deduped repeat = %d, want 1 (PR-L2)", n)
 	}
-	if n := inboxCount(t, s, cashier); n != 1 {
-		t.Fatalf("cashier unread after deduped repeat = %d, want 1", n)
+	if n := inboxCount(t, s, buyer); n != 1 {
+		t.Fatalf("buyer unread after deduped repeat = %d, want 1", n)
 	}
 
 	// 4. Low stock: fires to admin+manager, same qty dedupes with no
@@ -262,8 +383,8 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	}
 	_ = manager
 
-	// 5. Offer lifecycle on a product nobody sold: create-inactive
-	// fires nothing and leaves no row.
+	// 5. Offer lifecycle: create-inactive fires nothing and leaves
+	// no row.
 	offer, err := s.CreateOffer(ctx, admin, OfferInput{
 		Name: "عرض خامل", Type: OfferProductPct, Percent: 10, IsActive: false,
 		Targets: []OfferTarget{{TargetType: "product", TargetID: p.ID}},
@@ -275,9 +396,8 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 		t.Fatalf("offer definition rows after inactive create = %d, want 0", n)
 	}
 
-	// 6. Edit newly-live: fires once — but the product audience is
-	// empty for offers? No: cashier sold p (step 2), so it fires to
-	// the cashier exactly once.
+	// 6. Edit newly-live: fires once — the linked buyer bought p
+	// (step 2), so it fires to the buyer exactly once.
 	if _, err := s.UpdateOffer(ctx, admin, offer.ID, OfferInput{
 		Name: "عرض خامل", Type: OfferProductPct, Percent: 10, IsActive: true,
 		Targets: []OfferTarget{{TargetType: "product", TargetID: p.ID}},
@@ -287,9 +407,9 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	if n := h2DefCount(t, s, NotifOffer); n != 1 {
 		t.Fatalf("offer definition rows after newly-live edit = %d, want 1", n)
 	}
-	// Cashier had 1 (price drop); the offer adds exactly one more.
-	if n := inboxCount(t, s, cashier); n != 2 {
-		t.Fatalf("cashier unread after newly-live offer = %d, want 2", n)
+	// Buyer had 1 (price drop); the offer adds exactly one more.
+	if n := inboxCount(t, s, buyer); n != 2 {
+		t.Fatalf("buyer unread after newly-live offer = %d, want 2", n)
 	}
 
 	// 7. Live -> live edit: nothing new, no new row.
@@ -314,11 +434,11 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	if n := h2DefCount(t, s, NotifOffer); n != 1 {
 		t.Fatalf("offer definition rows after re-activation = %d, want 1 (PR-L2)", n)
 	}
-	if n := inboxCount(t, s, cashier); n != 2 {
-		t.Fatalf("cashier unread after re-activation = %d, want 2 (dedupe)", n)
+	if n := inboxCount(t, s, buyer); n != 2 {
+		t.Fatalf("buyer unread after re-activation = %d, want 2 (dedupe)", n)
 	}
 
-	// 9. Live offer targeting a product nobody ever sold: sent 0,
+	// 9. Live offer targeting a product nobody ever bought: sent 0,
 	// no definition row.
 	unsold := b1MustProduct(t, s, admin, "شاي")
 	if _, err := s.CreateOffer(ctx, admin, OfferInput{
@@ -330,8 +450,8 @@ func TestParityFixL2EmptyDefinitionSkipped(t *testing.T) {
 	if n := h2DefCount(t, s, NotifOffer); n != 1 {
 		t.Fatalf("offer definition rows after empty-audience offer = %d, want 1 (PR-L2)", n)
 	}
-	if n := inboxCount(t, s, cashier); n != 2 {
-		t.Fatalf("cashier unread after empty-audience offer = %d, want 2", n)
+	if n := inboxCount(t, s, buyer); n != 2 {
+		t.Fatalf("buyer unread after empty-audience offer = %d, want 2", n)
 	}
 }
 

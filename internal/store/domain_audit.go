@@ -270,6 +270,55 @@ func (s *Store) MarkAuditAlertRead(ctx context.Context, user *auth.User, alertID
 	return nil
 }
 
+// UnresolvedAuditAlerts returns audit alerts not yet resolved
+// (IsResolved=0), newest first — Python services.unresolved_audit_alerts
+// (alerts.py §3 of the AlertsDialog).
+func (s *Store) UnresolvedAuditAlerts(ctx context.Context, user *auth.User, limit int) ([]AuditAlert, error) {
+	if err := rbac.Require(user.Role, rbac.PermViewAudit); err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.DB.Query(`SELECT AlertID,COALESCE(LogID,0),UserName,AlertType,AlertMessage,
+		COALESCE(AlertValue,0),COALESCE(Threshold,0),IsRead,IsResolved,
+		COALESCE(ResolvedBy,''),COALESCE(ResolvedNote,''),AlertDate FROM AuditAlerts
+		WHERE IsResolved=0 ORDER BY AlertDate DESC, AlertID DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditAlert
+	for rows.Next() {
+		var a AuditAlert
+		var rd, rs int
+		var av, th int64
+		if err := rows.Scan(&a.ID, &a.LogID, &a.UserName, &a.AlertType, &a.AlertMessage, &av, &th, &rd, &rs, &a.ResolvedBy, &a.ResolvedNote, &a.AlertDate); err != nil {
+			return nil, err
+		}
+		a.AlertValue, a.Threshold = money.Cents(av), money.Cents(th)
+		a.IsRead, a.IsResolved = rd == 1, rs == 1
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// MarkAllAuditAlertsRead marks every audit alert read — Python
+// services.mark_alerts_read (alerts.py "تعليم الكل كمقروء"): GLOBAL,
+// not per-user (AuditAlerts has no per-user read state; the alerts are
+// the store's, not one user's inbox). Returns the number marked.
+func (s *Store) MarkAllAuditAlertsRead(ctx context.Context, user *auth.User) (int, error) {
+	if err := rbac.Require(user.Role, rbac.PermViewAudit); err != nil {
+		return 0, err
+	}
+	res, err := s.DB.Exec(`UPDATE AuditAlerts SET IsRead=1 WHERE IsRead=0`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // ResolveAuditAlert marks one alert resolved with a note (admin).
 func (s *Store) ResolveAuditAlert(ctx context.Context, user *auth.User, alertID int64, note string) error {
 	if err := rbac.Require(user.Role, rbac.PermViewAudit); err != nil {

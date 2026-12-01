@@ -63,6 +63,8 @@ func (s *Server) registerShiftsRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /expenses/export", s.RequirePerm("register_expense", s.expensesExport))
 	// --- Daily close (HTML) ---
 	m.HandleFunc("GET /dailyclose", s.RequirePerm("access_daily_close", s.dailyClosePage))
+	// M12 X-13/P-14: record the counted-cash close of a day.
+	m.HandleFunc("POST /dailyclose/close", s.RequirePerm("access_daily_close", s.dailyCloseSubmit))
 
 	// --- JSON API: shifts ---
 	m.HandleFunc("POST /api/shifts/open", s.RequirePerm("open_shift", s.apiShiftOpen))
@@ -1074,13 +1076,15 @@ func (s *Server) dailyClosePage(w http.ResponseWriter, r *http.Request) {
 	if date == "" {
 		date = store.Today()
 	}
+	// M12 X-13: the recorded close for this day, if one exists.
+	lastClose, _ := s.Store.LastDailyClose(r.Context(), u, date)
 	rep, err := s.Store.DailyClose(r.Context(), u, date)
 	if err != nil {
 		_ = s.render(w, r, "dailyclose.html", Page{Title: "الإغلاق اليومي", Error: safeHTMLErr(err),
-			Data: map[string]any{"Date": date, "From": date, "To": date, "ReportKind": ""}})
+			Data: map[string]any{"Date": date, "From": date, "To": date, "ReportKind": "", "LastClose": lastClose}})
 		return
 	}
-	data := map[string]any{"Report": rep, "Date": date}
+	data := map[string]any{"Report": rep, "Date": date, "LastClose": lastClose}
 	// Advanced report (D-04).
 	report := r.URL.Query().Get("report")
 	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
@@ -1131,6 +1135,63 @@ func (s *Server) dailyClosePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.render(w, r, "dailyclose.html", Page{Title: "الإغلاق اليومي", ActiveNav: "dailyclose", Data: data})
+}
+
+// dailyCloseErrorData builds the dailyclose.html Data for a failed
+// close POST (R3 SERVER-L3): the same Report + LastClose the GET path
+// (dailyClosePage) supplies, so the close form stays on screen after a
+// refusal instead of vanishing behind the {{if .Data.Report}} gate.
+// A DailyClose error (e.g. the day's report itself failing) leaves
+// Report out, exactly like the GET error branch; LastClose is included
+// whenever a record exists.
+func (s *Server) dailyCloseErrorData(r *http.Request, date string) map[string]any {
+	u := CurrentUser(r)
+	data := map[string]any{"Date": date, "From": date, "To": date, "ReportKind": ""}
+	if lastClose, _ := s.Store.LastDailyClose(r.Context(), u, date); lastClose != nil {
+		data["LastClose"] = lastClose
+	}
+	if rep, err := s.Store.DailyClose(r.Context(), u, date); err == nil {
+		data["Report"] = rep
+	}
+	return data
+}
+
+// dailyCloseSubmit records the counted-cash close of a day (M12
+// X-13/P-14, Python close.py close_day): the form posts the cash
+// actually counted in the drawer; the service compares it against
+// the day's shifts' expected balances and persists the record +
+// audit row. On success the page reloads with a notice; on error
+// the page re-renders with the Arabic refusal (a day with no shift
+// cannot be closed, a bad date or amount is refused — and an EMPTY
+// amount is refused too: Python D-07, close_day via to_decimal,
+// "النقدية الفعلية: مبلغ غير صحيح"; formMoney's empty branch returns
+// (0, nil), so the empty check must happen here, before formMoney,
+// or an uncounted drawer would record a false close with Actual 0).
+func (s *Server) dailyCloseSubmit(w http.ResponseWriter, r *http.Request) {
+	u := CurrentUser(r)
+	date := strings.TrimSpace(r.FormValue("date"))
+	if date == "" {
+		date = store.Today()
+	}
+	if strings.TrimSpace(r.FormValue("actual")) == "" {
+		_ = s.render(w, r, "dailyclose.html", Page{Title: "الإغلاق اليومي",
+			Error: "النقدية الفعلية: مبلغ غير صحيح", Data: s.dailyCloseErrorData(r, date)})
+		return
+	}
+	actual, err := formMoney(r, "actual")
+	if err != nil {
+		_ = s.render(w, r, "dailyclose.html", Page{Title: "الإغلاق اليومي", Error: safeHTMLErr(err),
+			Data: s.dailyCloseErrorData(r, date)})
+		return
+	}
+	rec, err := s.Store.RecordDailyClose(r.Context(), u, date, actual)
+	if err != nil {
+		_ = s.render(w, r, "dailyclose.html", Page{Title: "الإغلاق اليومي", Error: safeHTMLErr(err),
+			Data: s.dailyCloseErrorData(r, date)})
+		return
+	}
+	s.redirectWithNotice(w, r, "/dailyclose?date="+date,
+		"تم إغلاق اليوم "+date+" — المتوقع "+money.FormatEGP(rec.Expected)+" — الفعلي "+money.FormatEGP(rec.Actual)+" — الفرق "+money.FormatEGP(rec.Difference)+" ("+rec.Status+")")
 }
 
 // ---------------------------------------------------------------- JSON API: shifts

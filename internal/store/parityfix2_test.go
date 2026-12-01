@@ -192,6 +192,8 @@ func TestParityFix2_CashReturnOnCardSaleSummary(t *testing.T) {
 // definition row (before the fix ListNotificationsAdmin failed with a
 // Scan error: COALESCE('',0) returns ''), and GetNotification must
 // work too. The definition row stores NULL for LinkedProductID.
+// M10 P-20: the offer reaches the linked buyer of the product (not the
+// selling cashier — staff sellers are never targets).
 func TestParityFix2_OfferFireThenManageList(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
@@ -199,7 +201,8 @@ func TestParityFix2_OfferFireThenManageList(t *testing.T) {
 	cashier := b2TestUser(t, s, "p2cash", "cashier")
 	p := b1MustProduct(t, s, admin, "زيت")
 	b1OpenShiftFor(t, s, cashier)
-	b1CashCustomerSale(t, s, b1SaleEnv{ctx: ctx, admin: admin, cashier: cashier}, cashier, p.ID, 1000)
+	buyer, custID := h2LinkedBuyer(t, s, "p2buyer", "مشتري p2")
+	h2NamedCustomerSale(t, s, ctx, cashier, custID, p.ID, 1000)
 
 	_, err := s.CreateOffer(ctx, admin, OfferInput{
 		Name: "عرض الزيت", Type: OfferProductPct, Percent: 10, IsActive: true,
@@ -208,8 +211,11 @@ func TestParityFix2_OfferFireThenManageList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOffer live: %v", err)
 	}
-	if n := inboxCount(t, s, cashier); n != 1 {
-		t.Fatalf("cashier unread after live offer = %d, want 1", n)
+	if n := inboxCount(t, s, buyer); n != 1 {
+		t.Fatalf("buyer unread after live offer = %d, want 1", n)
+	}
+	if n := inboxCount(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread after live offer = %d, want 0 (M10 P-20)", n)
 	}
 	// The definition row must carry NULL (not '') for LinkedProductID.
 	var linked sql.NullInt64

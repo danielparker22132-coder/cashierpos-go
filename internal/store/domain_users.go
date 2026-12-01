@@ -112,6 +112,17 @@ var permissionCatalog = []struct{ Perm, Label string }{
 	{rbac.PermManageNotifications, "إدارة التنبيهات"},
 	{rbac.PermManagePayables, "إدارة المستحقات"},
 	{rbac.PermSettlePayable, "تسوية مستحق"},
+	// M11-1: the eight rbac perms the summary used to omit — the
+	// matrix shows Go's ACTUAL catalogue (67 perms), so the
+	// per-role summary now covers every rbac constant.
+	{rbac.PermEditPurchasePrice, "تعديل سعر شراء المورد عند الاستلام"},
+	{rbac.PermCreateVendor, "إنشاء مورد جديد"},
+	{rbac.PermViewVendorReports, "عرض تقارير الموردين"},
+	{rbac.PermCreateTransfer, "إنشاء تحويل إلكتروني"},
+	{rbac.PermApproveCreditOverride, "الموافقة على تجاوز حد الائتمان"},
+	{rbac.PermApproveBelowCost, "الموافقة على البيع بأقل من سعر الشراء"},
+	{rbac.PermViewPayables, "عرض المستحقات"},
+	{rbac.PermManageOrders, "إدارة طلبات المتجر"},
 }
 
 // RolePermissionsSummary returns the ✅/❌ summary for a role.
@@ -121,6 +132,51 @@ func RolePermissionsSummary(role string) []PermissionSummary {
 		out = append(out, PermissionSummary{Perm: p.Perm, Label: p.Label, Allowed: rbac.Can(role, p.Perm)})
 	}
 	return out
+}
+
+// MatrixRole is one column of the permissions matrix.
+type MatrixRole struct {
+	Role  string
+	Label string
+}
+
+// MatrixRoles lists the matrix columns in Python's MATRIX_ROLES
+// order (settings.py:632): Cashier, Manager, Admin, Supervisor,
+// Warehouse, User. Go has no rbac entry for the customer ("User")
+// role, so its column is all ❌ — Go holds no customer-role staff
+// permissions (customer browsing is the storefront, not staff RBAC).
+var MatrixRoles = []MatrixRole{
+	{Role: rbac.RoleCashier, Label: "كاشير"},
+	{Role: rbac.RoleManager, Label: "مدير"},
+	{Role: rbac.RoleAdmin, Label: "مدير النظام"},
+	{Role: rbac.RoleSupervisor, Label: "مشرف"},
+	{Role: rbac.RoleWarehouse, Label: "أمين مخزن"},
+	{Role: "customer", Label: "مستخدم عادي"},
+}
+
+// MatrixRow is one permission across all matrix roles; Cells is
+// aligned with MatrixRoles (Manager == Admin via EffectiveRole, so
+// those two cells always agree).
+type MatrixRow struct {
+	Perm  string
+	Label string
+	Cells []bool
+}
+
+// PermissionMatrix returns one row per catalogue permission — Go's
+// ACTUAL catalogue, never Python's 91-row count (Python's matrix
+// lists feature rows, many sharing one auth action; Go's rows are
+// the rbac permission constants).
+func PermissionMatrix() []MatrixRow {
+	rows := make([]MatrixRow, 0, len(permissionCatalog))
+	for _, p := range permissionCatalog {
+		cells := make([]bool, 0, len(MatrixRoles))
+		for _, r := range MatrixRoles {
+			cells = append(cells, rbac.Can(r.Role, p.Perm))
+		}
+		rows = append(rows, MatrixRow{Perm: p.Perm, Label: p.Label, Cells: cells})
+	}
+	return rows
 }
 
 func scanUserRecord(row *sql.Row) (UserRecord, error) {

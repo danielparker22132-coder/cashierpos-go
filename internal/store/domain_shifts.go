@@ -10,10 +10,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"cashierpos-go/internal/auth"
 	"cashierpos-go/internal/money"
@@ -2351,6 +2353,310 @@ func (s *Store) DailyClose(ctx context.Context, user *auth.User, date string) (*
 	}
 	rep.Shifts = shifts
 	return rep, nil
+}
+
+// DailyCloseRecord is one recorded daily close (M12 X-13, Python
+// app/ui/close.py _write_last_daily_close / _read_last_daily_close):
+// the counted actual cash against the drawer's expected balance for
+// one day, with the difference and who closed it. Money is integer
+// cents, never float.
+type DailyCloseRecord struct {
+	Date       string      `json:"date"`
+	Actual     money.Cents `json:"actual"`
+	Expected   money.Cents `json:"expected"`
+	Difference money.Cents `json:"difference"`
+	Status     string      `json:"status"`
+	Username   string      `json:"username"`
+}
+
+// MarshalJSON writes the record the way Python does
+// (_write_last_daily_close stores str(Decimal) 2dp strings:
+// {"actual": "145.00", ...}), so a Python reader of a Go-written
+// record no longer parses 14500 as 14500.00 (R3 MONEY-L2).
+func (r DailyCloseRecord) MarshalJSON() ([]byte, error) {
+	type closeJSON struct {
+		Date       string `json:"date"`
+		Actual     string `json:"actual"`
+		Expected   string `json:"expected"`
+		Difference string `json:"difference"`
+		Status     string `json:"status"`
+		Username   string `json:"username"`
+	}
+	return json.Marshal(closeJSON{
+		Date: r.Date, Actual: centsDecimal(r.Actual), Expected: centsDecimal(r.Expected),
+		Difference: centsDecimal(r.Difference), Status: r.Status, Username: r.Username,
+	})
+}
+
+// parseCloseCents reads one money field of a stored close record: either
+// a JSON int (Go's old cents format) or a decimal string (Python's format,
+// e.g. "145.00" / "-100.00"). The string branch parses exactly with
+// ParseMoneyExact (digit-based, no float64), so Python-written
+// trailing-zero strings such as "145.500" and huge amounts such as
+// "1234567890123456.78" read back exactly. A string that is not exactly
+// representable in cents (e.g. "145.555") is an error and the record
+// reads as absent, as before.
+// Python's writer can also emit scientific notation: to_decimal accepts
+// "1e2" and str(Decimal("1e2")) is "1E+2" (common.py:180, close.py:592),
+// so the string is first expanded to plain digits by
+// expandCloseExponent — still exact, no float anywhere — and only then
+// routed through ParseMoneyExact, whose rules still decide: more than
+// 2dp after trailing-zero strip is refused, overflow is ErrOverflow,
+// and malformed exponents ("1E", "E2") are refused as before.
+func parseCloseCents(raw json.RawMessage) (money.Cents, error) {
+	var n int64
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return money.Cents(n), nil
+	}
+	var str string
+	if err := json.Unmarshal(raw, &str); err != nil {
+		return 0, err
+	}
+	str = strings.TrimSpace(str)
+	neg := strings.HasPrefix(str, "-")
+	if neg {
+		str = str[1:]
+	}
+	str = expandCloseExponent(str)
+	c, err := money.ParseMoneyExact(str)
+	if err != nil {
+		return 0, err
+	}
+	if neg {
+		return -c, nil
+	}
+	return c, nil
+}
+
+// expandCloseExponent expands a scientific-notation decimal string such
+// as "1E+2" into its plain form ("100") using only digit-string moves —
+// no float anywhere, so the expansion is exact. A string that is not a
+// well-formed <digits>[.<digits>]E[+-]<digits> form is returned unchanged
+// (ParseMoneyExact then refuses it, as for any malformed amount).
+// Absurd exponents (|exp| > 1000) are also left unchanged: a huge positive
+// exponent is an overflow and a huge negative one is not representable in
+// cents, so refusing both is the correct outcome; an all-zero mantissa
+// expands to "0" whatever the exponent.
+func expandCloseExponent(s string) string {
+	i := strings.IndexAny(s, "eE")
+	if i < 0 {
+		return s
+	}
+	mant, expStr := s[:i], s[i+1:]
+	// Only one exponent marker.
+	if strings.ContainsAny(expStr, "eE") {
+		return s
+	}
+	if strings.HasPrefix(mant, "+") {
+		mant = mant[1:]
+	}
+	// Exponent: optional sign + digits, at least one digit.
+	expNeg := false
+	if strings.HasPrefix(expStr, "+") {
+		expStr = expStr[1:]
+	} else if strings.HasPrefix(expStr, "-") {
+		expNeg = true
+		expStr = expStr[1:]
+	}
+	if expStr == "" || strings.Trim(expStr, "0123456789") != "" {
+		return s
+	}
+	// Mantissa: digits with at most one '.', at least one digit.
+	intPart, fracPart := mant, ""
+	if j := strings.Index(mant, "."); j >= 0 {
+		intPart, fracPart = mant[:j], mant[j+1:]
+		if strings.Contains(fracPart, ".") {
+			return s
+		}
+	}
+	digits := intPart + fracPart
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return s
+	}
+	// All-zero mantissa is exactly zero whatever the exponent.
+	if strings.Trim(digits, "0") == "" {
+		return "0"
+	}
+	// Accumulate the exponent with a cap; beyond it the value is either
+	// astronomically huge (overflow) or unrepresentably tiny, so refuse
+	// by leaving the string unexpanded.
+	exp := 0
+	for _, c := range expStr {
+		exp = exp*10 + int(c-'0')
+		if exp > 1000 {
+			return s
+		}
+	}
+	if expNeg {
+		exp = -exp
+	}
+	// value = digits * 10^(exp - len(fracPart))
+	shift := exp - len(fracPart)
+	if shift >= 0 {
+		return digits + strings.Repeat("0", shift)
+	}
+	// shift < 0: move the point left.
+	n := -shift
+	if len(digits) > n {
+		return digits[:len(digits)-n] + "." + digits[len(digits)-n:]
+	}
+	return "0." + strings.Repeat("0", n-len(digits)) + digits
+}
+
+// UnmarshalJSON accepts both stored formats (see MarshalJSON): old
+// Go int-cents records keep reading, and Python-written 2dp-string
+// records now read too instead of silently dropping to "no close".
+func (r *DailyCloseRecord) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Date       string          `json:"date"`
+		Actual     json.RawMessage `json:"actual"`
+		Expected   json.RawMessage `json:"expected"`
+		Difference json.RawMessage `json:"difference"`
+		Status     string          `json:"status"`
+		Username   string          `json:"username"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	actual, err := parseCloseCents(raw.Actual)
+	if err != nil {
+		return err
+	}
+	expected, err := parseCloseCents(raw.Expected)
+	if err != nil {
+		return err
+	}
+	difference, err := parseCloseCents(raw.Difference)
+	if err != nil {
+		return err
+	}
+	r.Date, r.Actual, r.Expected, r.Difference, r.Status, r.Username =
+		raw.Date, actual, expected, difference, raw.Status, raw.Username
+	return nil
+}
+
+// lastDailyCloseKey is the AppSettings key holding the last recorded
+// daily close (Python: "last_daily_close").
+const lastDailyCloseKey = "last_daily_close"
+
+// RecordDailyClose records the counted-cash close of one day (M12
+// X-13/P-14, Python app/ui/close.py close_day): the user types the
+// cash actually counted in the drawer (actual); the expected balance
+// is the DRAWER TRUTH — the sum of the day's shifts' live expected
+// balances (Python _drawer_expected, NOT the report's net_cash,
+// which omits the opening balance, vendor cash payments and manual
+// CashBox movements). The difference is actual − expected; status is
+// متوازن when |diff| < 1 qirsh, عجز when negative, زيادة when
+// positive. The record is persisted in AppSettings and an audit row
+// ("إغلاق اليوم", category "تقارير") is written in the SAME
+// transaction — if recording fails the close is refused, never a
+// close that left no trace. A day with no shift at all is refused:
+// with no shift there is no drawer to count against.
+func (s *Store) RecordDailyClose(ctx context.Context, user *auth.User, date string, actual money.Cents) (*DailyCloseRecord, error) {
+	if user == nil {
+		return nil, errors.New("يلزم تسجيل الدخول")
+	}
+	if err := rbac.Require(user.Role, rbac.PermAccessDailyClose); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(date) == "" {
+		date = Today()
+	}
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return nil, errors.New("التاريخ غير صحيح — استخدم YYYY-MM-DD")
+	}
+	var rec *DailyCloseRecord
+	// M1-2: BEGIN IMMEDIATE — the close writes the record + audit.
+	err := s.TxImmediate(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT ShiftID FROM Shifts WHERE ShiftDate=? ORDER BY ShiftID`, date)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if len(ids) == 0 {
+			return errors.New("لا يوجد شيفت في هذا اليوم — لا يمكن إغلاق اليوم لأنه لا يوجد درج نقدية لمقارنة النقدية الفعلية به")
+		}
+		expected := money.Cents(0)
+		for _, id := range ids {
+			sum, err := shiftSummaryTx(tx, id)
+			if err != nil {
+				return err
+			}
+			var err2 error
+			expected, err2 = money.AddChecked(expected, sum.ExpectedBalance)
+			if err2 != nil {
+				return err2
+			}
+		}
+		diff, err := money.SubChecked(actual, expected)
+		if err != nil {
+			return err
+		}
+		// Python close_day: متوازن when |diff| < 0.01 EGP — in
+		// integer cents that is exactly diff == 0.
+		status := "متوازن"
+		if diff < 0 {
+			status = "عجز"
+		} else if diff > 0 {
+			status = "زيادة"
+		}
+		rec = &DailyCloseRecord{
+			Date: date, Actual: actual, Expected: expected,
+			Difference: diff, Status: status, Username: user.UserName,
+		}
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		if err := SetSettingTx(tx, lastDailyCloseKey, string(raw)); err != nil {
+			return err
+		}
+		detail := fmt.Sprintf("إغلاق اليوم %s بواسطة %s — المتوقع في الدرج: %s — الفعلي: %s — الفرق: %s (%s)",
+			date, user.UserName, money.FormatEGP(expected), money.FormatEGP(actual),
+			money.FormatEGP(diff), status)
+		return AuditTx(tx, user.ID, user.UserName, "إغلاق اليوم", "تقارير", nil, 0, 0, "", detail)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+// LastDailyClose reads the recorded close for a day (M12 X-13,
+// Python _read_last_daily_close): the record whose date matches, or
+// nil when none was recorded, the JSON is bad, or it belongs to
+// another day — never an error.
+func (s *Store) LastDailyClose(ctx context.Context, user *auth.User, date string) (*DailyCloseRecord, error) {
+	if user == nil {
+		return nil, errors.New("يلزم تسجيل الدخول")
+	}
+	if err := rbac.Require(user.Role, rbac.PermAccessDailyClose); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(date) == "" {
+		date = Today()
+	}
+	raw := strings.TrimSpace(s.GetSetting(lastDailyCloseKey))
+	if raw == "" {
+		return nil, nil
+	}
+	var rec DailyCloseRecord
+	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+		return nil, nil
+	}
+	if rec.Date != date {
+		return nil, nil
+	}
+	return &rec, nil
 }
 
 // ---------------------------------------------------------------- advanced reports (D-04)

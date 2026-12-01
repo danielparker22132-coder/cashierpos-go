@@ -11,7 +11,7 @@
 <label><input type="checkbox" name="suspicious" value="1"{{if .Data.Filter.SuspiciousOnly}} checked{{end}}> مشبوه فقط</label>
 <button type="submit">بحث</button>
 </div></form>
-<p><a href="/audit/smart">التقارير الذكية</a> | <a href="/settings">إعدادات المراقبة</a></p>
+<p><a href="/audit/smart">التقارير الذكية</a> | <a href="/alerts">شاشة التنبيهات</a> | <a href="/settings">إعدادات المراقبة</a></p>
 <form method="post" action="/audit/monitor/run" style="display:inline"><button type="submit" class="btn-primary">تشغيل المراقبة الذكية الآن</button></form>
 <h2>تنبيهات التدقيق ({{.Data.Unread}} غير مقروءة)</h2>
 {{if .Data.Alerts}}

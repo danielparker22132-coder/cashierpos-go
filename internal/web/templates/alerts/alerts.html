@@ -1,0 +1,20 @@
+{{template "chrome-top" .}}
+
+<h1>التنبيهات</h1>
+<p class="hint">الأصناف منخفضة المخزون، والأصناف قاربت على الانتهاء، وتنبيهات التدقيق غير المحلولة — نفس الأصناف الثلاثة التي يعدّها جرس التنبيهات.</p>
+
+<h2>منخفض المخزون ({{len .Data.LowStock}})</h2>
+{{if .Data.LowStock}}<ul>{{range .Data.LowStock}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>لا توجد أصناف منخفضة المخزون</p>{{end}}
+
+<h2>قارب الانتهاء ({{len .Data.Expiring}})</h2>
+{{if .Data.Expiring}}<ul>{{range .Data.Expiring}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>لا توجد أصناف قاربت على الانتهاء</p>{{end}}
+
+<h2>تنبيهات التدقيق غير المحلولة ({{len .Data.Audit}})</h2>
+{{if .Data.Audit}}<ul>{{range .Data.Audit}}<li>{{.}}</li>{{end}}</ul>{{else}}<p>لا توجد تنبيهات تدقيق غير محلولة</p>{{end}}
+
+{{if not .Data.LowStock}}{{if not .Data.Expiring}}{{if not .Data.Audit}}<p>لا توجد تنبيهات حاليًا</p>{{end}}{{end}}{{end}}
+
+<form method="post" action="/alerts/read-all" style="display:inline"><button type="submit" class="btn-primary"{{if not .Data.HasUnreadAudit}} disabled{{end}}>تعليم الكل كمقروء</button></form>
+<a class="btn" href="/audit">فتح سجل التدقيق</a>
+
+{{template "chrome-bottom" .}}

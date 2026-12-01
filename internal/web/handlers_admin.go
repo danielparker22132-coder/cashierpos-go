@@ -45,6 +45,10 @@ func (s *Server) registerAdminRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /notifications/settings", s.RequireLogin(s.handleNotifSettings))
 	m.HandleFunc("POST /notifications/settings", s.RequireLogin(s.handleNotifSettingsSave))
 
+	// --- Alerts screen (M10-5: dedicated /alerts page, same gate as audit) ---
+	m.HandleFunc("GET /alerts", s.RequirePerm(rbac.PermViewAudit, s.handleAlerts))
+	m.HandleFunc("POST /alerts/read-all", s.RequirePerm(rbac.PermViewAudit, s.handleAlertsReadAll))
+
 	// --- Audit ---
 	m.HandleFunc("GET /audit", s.RequirePerm(rbac.PermViewAudit, s.handleAuditList))
 	m.HandleFunc("GET /audit/{id}", s.RequirePerm(rbac.PermViewAudit, s.handleAuditDetail))
@@ -61,6 +65,7 @@ func (s *Server) registerAdminRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /users/{id}/edit", s.RequirePerm(rbac.PermManageUsers, s.handleUserUpdate))
 	m.HandleFunc("POST /users/{id}/delete", s.RequirePerm(rbac.PermManageUsers, s.handleUserDelete))
 	m.HandleFunc("GET /users/{id}/permissions", s.RequirePerm(rbac.PermManageUsers, s.handleUserPermissions))
+	m.HandleFunc("GET /users/permissions-matrix", s.RequirePerm(rbac.PermManageUsers, s.handlePermissionsMatrix))
 
 	// --- Settings ---
 	// FIX-1 incidental: the GET /settings route was missing although
@@ -189,7 +194,9 @@ func adminErrZeroData(tmpl string) any {
 			Logs  []store.SendLogEntry
 		}{}
 	case "notifications_settings.html":
-		return []store.NotificationSetting{}
+		return notifSettingsData{}
+	case "alerts.html":
+		return alertsPageData{}
 	case "audit_list.html":
 		return auditListData{}
 	case "audit_detail.html":
@@ -213,6 +220,12 @@ func adminErrZeroData(tmpl string) any {
 			User    store.UserRecord
 			Summary []store.PermissionSummary
 		}{}
+	case "users_permissions_matrix.html":
+		return permissionsMatrixData{
+			Roles:  store.MatrixRoles,
+			Matrix: store.PermissionMatrix(),
+			Role:   rbac.RoleAdmin,
+		}
 	case "settings_page.html":
 		return settingsView{}
 	case "backup_list.html":
@@ -397,18 +410,52 @@ func (s *Server) handleNotifLog(w http.ResponseWriter, r *http.Request) {
 	}{Notif: n, Logs: logs}})
 }
 
-func (s *Server) handleNotifSettings(w http.ResponseWriter, r *http.Request) {
+// notifSettingsData is the /notifications/settings page data: the user's
+// own per-type toggles plus, for admins (CanManage), the global toggles +
+// templates (M10-1: Python get_notification_settings).
+type notifSettingsData struct {
+	User      []store.NotificationSetting
+	Global    store.GlobalNotificationSettings
+	CanManage bool
+}
+
+func (s *Server) notifSettingsPage(r *http.Request) (notifSettingsData, error) {
 	u := CurrentUser(r)
 	settings, err := s.Store.GetUserNotificationSettings(r.Context(), u)
+	if err != nil {
+		return notifSettingsData{}, err
+	}
+	return notifSettingsData{
+		User:      settings,
+		Global:    s.Store.GetGlobalNotificationSettings(r.Context()),
+		CanManage: rbac.Can(u.Role, rbac.PermManageNotifications),
+	}, nil
+}
+
+func (s *Server) handleNotifSettings(w http.ResponseWriter, r *http.Request) {
+	data, err := s.notifSettingsPage(r)
 	if err != nil {
 		s.renderAdminErr(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات"}, err)
 		return
 	}
-	_ = s.render(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات", Data: settings})
+	_ = s.render(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات", Data: data})
 }
 
 func (s *Server) handleNotifSettingsSave(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
+	// R3 SERVER-L2: validate EVERY template BEFORE saving anything —
+	// a rejected template used to leave the per-user toggles (and any
+	// earlier global keys) already persisted while the error page
+	// implied the save had failed. Non-admins never reach the admin
+	// keys (their form has no such fields), so this is admin-only.
+	if rbac.Can(u.Role, rbac.PermManageNotifications) {
+		for _, key := range []string{"template_price_drop", "template_offer", "template_custom"} {
+			if err := s.Store.ValidateNotifTemplate(key, r.FormValue(key)); err != nil {
+				s.renderAdminErr(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات"}, err)
+				return
+			}
+		}
+	}
 	for _, t := range store.ValidNotifTypes {
 		enabled := r.FormValue("type_"+t) == "1"
 		if err := s.Store.SetUserNotificationSetting(r.Context(), u, u.UserName, t, enabled); err != nil {
@@ -416,8 +463,29 @@ func (s *Server) handleNotifSettingsSave(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	settings, _ := s.Store.GetUserNotificationSettings(r.Context(), u)
-	_ = s.render(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات", Notice: "تم حفظ إعدادات التنبيهات", Data: settings})
+	// M10-1: admins also save the global toggles + templates on the
+	// same screen (non-admins never touch them — their form has no
+	// such fields and the keys are skipped here).
+	if rbac.Can(u.Role, rbac.PermManageNotifications) {
+		for _, key := range []string{"price_drop_enabled", "offer_enabled"} {
+			val := "0"
+			if r.FormValue("global_"+key) == "1" {
+				val = "1"
+			}
+			if _, err := s.Store.SetGlobalNotificationSetting(r.Context(), u, key, val); err != nil {
+				s.renderAdminErr(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات"}, err)
+				return
+			}
+		}
+		for _, key := range []string{"template_price_drop", "template_offer", "template_custom"} {
+			if _, err := s.Store.SetGlobalNotificationSetting(r.Context(), u, key, r.FormValue(key)); err != nil {
+				s.renderAdminErr(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات"}, err)
+				return
+			}
+		}
+	}
+	data, _ := s.notifSettingsPage(r)
+	_ = s.render(w, r, "notifications_settings.html", Page{Title: "إعدادات التنبيهات", Notice: "تم حفظ إعدادات التنبيهات", Data: data})
 }
 
 // --- Audit ---
@@ -652,6 +720,48 @@ func (s *Server) handleUserPermissions(w http.ResponseWriter, r *http.Request) {
 		User    store.UserRecord
 		Summary []store.PermissionSummary
 	}{User: rec, Summary: store.RolePermissionsSummary(rec.Role)}})
+}
+
+// permissionsMatrixData is the dot Data for users_permissions_matrix.html.
+type permissionsMatrixData struct {
+	Roles    []store.MatrixRole
+	Matrix   []store.MatrixRow
+	Role     string
+	RoleName string
+	Summary  []store.PermissionSummary
+}
+
+// handlePermissionsMatrix renders the permissions matrix page
+// (M11-1, Python settings.py:1070 build_permissions_dialog): one row
+// per Go catalogue permission, one column per role, plus the per-role
+// ✅/❌ summary for the selected role (?role=, default admin).
+// Manager = Admin on every row (rbac.EffectiveRole).
+func (s *Server) handlePermissionsMatrix(w http.ResponseWriter, r *http.Request) {
+	role := strings.TrimSpace(r.URL.Query().Get("role"))
+	known := false
+	for _, mr := range store.MatrixRoles {
+		if mr.Role == role {
+			known = true
+			break
+		}
+	}
+	if !known {
+		role = rbac.RoleAdmin
+	}
+	roleName := role
+	for _, mr := range store.MatrixRoles {
+		if mr.Role == role {
+			roleName = mr.Label
+			break
+		}
+	}
+	_ = s.render(w, r, "users_permissions_matrix.html", Page{Title: "مصفوفة الصلاحيات", Data: permissionsMatrixData{
+		Roles:   store.MatrixRoles,
+		Matrix:  store.PermissionMatrix(),
+		Role:    role,
+		RoleName: roleName,
+		Summary: store.RolePermissionsSummary(role),
+	}})
 }
 
 // --- Settings ---
@@ -1123,6 +1233,21 @@ func (s *Server) handleReportExport(w http.ResponseWriter, r *http.Request) {
 	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
 	if kind == "" {
 		kind = "sales"
+	}
+	// M11-4: the customer statement needs a customer id — the generic
+	// export has no customer scope, so it dispatches to the dedicated
+	// per-customer exporter (Python's columns, Python's order).
+	if kind == "customer" {
+		cid, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("customer_id")), 10, 64)
+		data, filename, err := s.Store.ExportCustomerReportCSV(r.Context(), u, cid, from, to)
+		if err != nil {
+			apiErrForStoreCSV(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		_, _ = w.Write(data)
+		return
 	}
 	data, filename, err := s.Store.ExportReportCSVWithFilters(r.Context(), u, kind, from, to,
 		strings.TrimSpace(r.URL.Query().Get("sale_type")), profitViewParam(r))

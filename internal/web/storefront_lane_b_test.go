@@ -487,7 +487,7 @@ func TestStorefrontLaneB_PolicyPages(t *testing.T) {
 	}
 }
 
-func TestStorefrontLaneB_NoZoneBlocked(t *testing.T) {
+func TestStorefrontLaneB_NoZoneBlockedHTTP(t *testing.T) {
 	e := newEnv(t, false)
 	ids := storefrontSeed(t, e)
 	if err := e.store.SetSetting("delivery_zones", `[]`); err != nil {

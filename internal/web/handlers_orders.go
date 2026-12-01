@@ -392,9 +392,19 @@ func (s *Server) handleOrdersResolveEvidence(w http.ResponseWriter, r *http.Requ
 }
 
 // handleOrdersPage renders the staff orders list (bell destination).
+// M10-4: ?tab=evidence opens the orders page on the evidence tab —
+// only the orders awaiting payment-proof review (the hub evidence chip
+// links here). Any other tab value lists all / the status filter.
 func (s *Server) handleOrdersPage(w http.ResponseWriter, r *http.Request) {
 	u := CurrentUser(r)
-	orders, err := s.Store.ListOnlineOrders(r.Context(), u, r.URL.Query().Get("status"))
+	var orders []*store.OnlineOrder
+	var err error
+	tab := r.URL.Query().Get("tab")
+	if tab == "evidence" {
+		orders, err = s.Store.ListPendingEvidenceOrders(r.Context(), u)
+	} else {
+		orders, err = s.Store.ListOnlineOrders(r.Context(), u, r.URL.Query().Get("status"))
+	}
 	if err != nil {
 		// FIX-26 R26-B-O1: a ListOnlineOrders driver error must not echo
 		// into the 200 error page. Keep the 200 status (renderErrForStore
@@ -409,7 +419,7 @@ func (s *Server) handleOrdersPage(w http.ResponseWriter, r *http.Request) {
 	evidence, _ := s.Store.PendingEvidenceCount(r.Context(), u)
 	_ = s.render(w, r, "orders_list.html", Page{Title: "طلبات المتجر", ActiveNav: "orders", Data: map[string]any{
 		"orders": orders, "pending": pending, "evidence": evidence,
-		"status": r.URL.Query().Get("status"),
+		"status": r.URL.Query().Get("status"), "tab": tab,
 		"canManage": rbac.Can(u.Role, rbac.PermManageOrders),
 	}})
 }

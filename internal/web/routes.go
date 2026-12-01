@@ -49,8 +49,11 @@ type LoginForm struct {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if CurrentUser(r) != nil {
-		http.Redirect(w, r, "/hub", http.StatusSeeOther)
+	if u := CurrentUser(r); u != nil {
+		// M12 X-17 (Python main.py:721-725, _open_cashier): a cashier
+		// never lands on the hub — sales when a shift is open, the
+		// shifts screen first when none is.
+		http.Redirect(w, r, s.landingFor(r, u), http.StatusSeeOther)
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -89,10 +92,30 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/change-password?forced=1", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/hub", http.StatusSeeOther)
+		// M12 X-17 (Python main.py:721-725, _open_cashier): a cashier
+		// lands on sales directly — with a shift open — or on the
+		// shifts screen first when none is open. Every other role
+		// lands on the hub, as before.
+		http.Redirect(w, r, s.landingFor(r, u), http.StatusSeeOther)
 		return
 	}
 	_ = s.render(w, r, "login.html", Page{Title: "تسجيل الدخول"})
+}
+
+// landingFor is the post-login landing page for a user (M12 X-17).
+// Cashier -> /sales when they have an open shift today, /shifts when
+// they do not (Python opens the ShiftWindow first, then sales once a
+// shift is open); every other role -> /hub. Any lookup failure lands
+// the cashier on /shifts — the safe side, never the hub.
+func (s *Server) landingFor(r *http.Request, u *auth.User) string {
+	if u == nil || u.Role != rbac.RoleCashier {
+		return "/hub"
+	}
+	sh, err := s.Store.OpenShiftForUser(r.Context(), u.ID)
+	if err == nil && sh != nil {
+		return "/sales"
+	}
+	return "/shifts"
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

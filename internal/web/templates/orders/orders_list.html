@@ -9,8 +9,10 @@
   <a href="/orders?status=READY">جاهزة</a> |
   <a href="/orders?status=DELIVERED">تم التوصيل</a> |
   <a href="/orders?status=COMPLETED">مكتملة</a> |
-  <a href="/orders?status=CANCELED">ملغاة</a>
+  <a href="/orders?status=CANCELED">ملغاة</a> |
+  <a href="/orders?tab=evidence">بانتظار مراجعة الدليل{{if index .Data "evidence"}} ({{index .Data "evidence"}}){{end}}</a>
 </p>
+{{if eq (index .Data "tab") "evidence"}}<p class="hint">تعرض الطلبات بانتظار مراجعة دليل الدفع فقط — <a href="/orders">عرض كل الطلبات</a></p>{{end}}
 <div class="table-wrap">
 <table>
   <thead><tr><th>رقم الطلب</th><th>العميل</th><th>الأصناف</th><th>الإجمالي</th><th>الحالة</th><th>الدفع</th><th>دليل الدفع</th><th>التاريخ</th><th></th></tr></thead>
@@ -24,7 +26,7 @@
       <td>{{if eq $o.Status "CREATED"}}جديد{{else if eq $o.Status "PREPARED"}}قيد التجهيز{{else if eq $o.Status "READY"}}جاهز{{else if eq $o.Status "DELIVERED"}}تم التوصيل{{else if eq $o.Status "COMPLETED"}}مكتمل{{else if eq $o.Status "CANCELED"}}ملغى{{else}}{{$o.Status}}{{end}}</td>
       <td>{{if eq $o.PaymentStatus "PENDING"}}بانتظار الدفع{{else if eq $o.PaymentStatus "AWAITING_VERIFICATION"}}بانتظار مراجعة الدليل{{else if eq $o.PaymentStatus "VERIFIED"}}تم التحقق{{else if eq $o.PaymentStatus "PAID"}}مدفوع{{else}}{{$o.PaymentStatus}}{{end}}</td>
       <td>{{if $o.EvidenceRef}}{{$o.EvidenceRef}}{{else}}—{{end}}</td>
-      <td>{{$o.CreatedAt}}</td>
+      <td>{{ledgerTime $o.CreatedAt}}</td>
       <td>
         {{if and (index $.Data "canManage") (eq $o.PaymentStatus "AWAITING_VERIFICATION")}}
         <form method="post" action="/orders/{{$o.ID}}/resolve-evidence" style="display:inline"><button type="submit" class="btn btn-small btn-primary">تحقق من الدليل</button></form>

@@ -274,6 +274,55 @@ func (s *Store) PendingEvidenceCount(ctx context.Context, user *auth.User) (int,
 	return n, err
 }
 
+// ListPendingEvidenceOrders lists the orders waiting for payment-proof
+// review (PaymentStatus AWAITING_VERIFICATION, never CANCELED), newest
+// first — the evidence tab of the orders page (M10-4: the hub evidence
+// chip opens /orders?tab=evidence).
+func (s *Store) ListPendingEvidenceOrders(ctx context.Context, user *auth.User) ([]*OnlineOrder, error) {
+	if user == nil {
+		return nil, errors.New("يلزم تسجيل الدخول")
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+onlineOrderCols+` FROM OnlineOrders
+		WHERE PaymentStatus='AWAITING_VERIFICATION' AND Status <> 'CANCELED'
+		ORDER BY OrderID DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*OnlineOrder
+	for rows.Next() {
+		var o OnlineOrder
+		var itemsJSON, createdAt, updatedAt sql.NullString
+		var evidenceRef, evidenceReference, guestToken sql.NullString
+		var total, deliveryFee, evidenceAmount int64
+		if err := rows.Scan(&o.ID, &o.CustomerName, &o.CustomerPhone, &itemsJSON, &total,
+			&o.Status, &o.PaymentStatus, &o.PaymentMethod, &evidenceRef, &evidenceAmount,
+			&evidenceReference, &guestToken, &o.Notes,
+			&o.DeliveryAddress, &o.DeliveryZone, &deliveryFee,
+			&o.CreatedBy, &createdAt, &updatedAt); err != nil {
+			// FIX-26 R26-D-F1: never return the raw Scan error (it leaks
+			// column index/name); Arabic wrap, same pattern as
+			// ListOnlineOrders.
+			return nil, fmt.Errorf("طلب أونلاين %d: بيانات غير صالحة", o.ID)
+		}
+		o.Total = money.Cents(total)
+		o.DeliveryFee = money.Cents(deliveryFee)
+		o.EvidenceRef = evidenceRef.String
+		o.EvidenceAmount = money.Cents(evidenceAmount)
+		o.EvidenceReference = evidenceReference.String
+		o.GuestToken = guestToken.String
+		o.CreatedAt = createdAt.String
+		o.UpdatedAt = updatedAt.String
+		if itemsJSON.String != "" {
+			if err := json.Unmarshal([]byte(itemsJSON.String), &o.Items); err != nil {
+				return nil, fmt.Errorf("طلب أونلاين %d: أصناف غير صالحة", o.ID)
+			}
+		}
+		out = append(out, &o)
+	}
+	return out, rows.Err()
+}
+
 // ListOnlineOrders lists online orders, newest first (any logged-in
 // staff). status "" lists all.
 func (s *Store) ListOnlineOrders(ctx context.Context, user *auth.User, status string) ([]*OnlineOrder, error) {

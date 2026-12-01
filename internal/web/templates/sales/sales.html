@@ -1,5 +1,6 @@
 {{template "chrome-top" .}}
 <h1>المبيعات — نقطة البيع</h1>
+<div class="clock" id="clock" title="الساعة الحية">--:-- | ----/--/--</div>
 <p class="hint">البيع يتطلب شيفتًا مفتوحًا لنفس المستخدم في تاريخ اليوم. العميل النقدي يدفع كامل الصافي تلقائيًا</p>
 
 <h2>فاتورة جديدة</h2>
@@ -414,7 +415,7 @@
     var code = e.target.value.trim();
     if (!code) return;
     fetch('/api/products/barcode/' + encodeURIComponent(code)).then(function(r){return r.json();}).then(function(d){
-      if (!d.ok) { showBarcodeError(d.error || 'لم يتم العثور على المنتج'); return; }
+      if (!d.ok) { searchByName(code, e.target); return; }
       var p = d.product;
       hideBarcodeError();
       if (d.scale) { addLine(p.id, p.name + ' (وزني)', p.price_per_kg, d.scale.weight); }
@@ -422,6 +423,40 @@
       e.target.value = '';
     }).catch(function(){ showBarcodeError('تعذّر البحث عن الباركود'); });
   });
+  // M12 P-01 (Python sales.py _on_search_enter): name search branches
+  // on the result count — 0 results warns "لا يوجد منتج: <keyword>",
+  // exactly 1 adds it straight to the cart, many refill the product
+  // picker with the matches so the cashier picks one. A barcode hit
+  // above never reaches this fallback.
+  function searchByName(keyword, input){
+    fetch('/api/products/search?q=' + encodeURIComponent(keyword)).then(function(r){return r.json();}).then(function(d){
+      if (!d.ok) { showBarcodeError(d.error || 'تعذّر البحث'); return; }
+      var list = d.products || [];
+      if (list.length === 0) { showBarcodeError('لا يوجد منتج: ' + keyword); return; }
+      hideBarcodeError();
+      if (list.length === 1) {
+        var p = list[0];
+        addLine(p.id, p.name, p.retail_price, 1000);
+        input.value = '';
+        return;
+      }
+      var sel = document.getElementById('product-pick');
+      sel.innerHTML = '';
+      var head = document.createElement('option');
+      head.value = '';
+      head.textContent = 'اختر منتجًا — ' + list.length + ' نتيجة';
+      sel.appendChild(head);
+      list.forEach(function(p){
+        var opt = document.createElement('option');
+        opt.value = p.id;
+        opt.setAttribute('data-price', p.retail_price);
+        opt.setAttribute('data-name', p.name);
+        opt.textContent = p.name + ' — ' + (p.retail_price / 100).toFixed(2) + ' ج.م';
+        sel.appendChild(opt);
+      });
+      sel.focus();
+    }).catch(function(){ showBarcodeError('تعذّر البحث'); });
+  }
   tbody.addEventListener('input', function(e){
     var i = parseInt(e.target.getAttribute('data-i'),10);
     var f = e.target.getAttribute('data-f');
@@ -562,6 +597,21 @@
     if (e.key === 'F1') { e.preventDefault(); cart = []; render(); }
   });
   render();
+})();
+</script>
+<script>
+(function () {
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function tick() {
+    var el = document.getElementById("clock");
+    if (!el) return;
+    var d = new Date();
+    var h12 = d.getHours() % 12 || 12;
+    el.textContent = pad(h12) + ":" + pad(d.getMinutes()) +
+      " | " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  tick();
+  setInterval(tick, 1000);
 })();
 </script>
 {{template "chrome-bottom" .}}

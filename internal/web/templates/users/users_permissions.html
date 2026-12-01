@@ -6,6 +6,6 @@
 {{range .Data.Summary}}<tr><td>{{.Label}} <span class="hint">({{.Perm}})</span></td><td>{{if .Allowed}}<span class="state-yes">{{template "icon-check"}}</span>{{else}}<span class="state-no">{{template "icon-x"}}</span>{{end}}</td></tr>{{end}}
 </table>
 </div>
-<p><a href="/users">عودة للمستخدمين</a></p>
+<p><a href="/users">عودة للمستخدمين</a> · <a href="/users/permissions-matrix">مصفوفة الصلاحيات</a></p>
 
 {{template "chrome-bottom" .}}

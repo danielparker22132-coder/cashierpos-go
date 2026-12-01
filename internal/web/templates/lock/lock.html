@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — {{.StoreName}}</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body{{if .DarkMode}} class="dark"{{end}}>
@@ -16,6 +17,7 @@
 <main>
 
 <h1>الشاشة مقفلة</h1>
+<div class="clock" id="clock" title="الساعة الحية">--:-- | ----/--/--</div>
 <p>تم قفل الشاشة بسبب الخمول. الجلسة والشيفت والسلة كما هي — أدخل كلمة السر لفتح القفل والعودة لما كنت فيه</p>
 <p>المستخدم: <span class="strong">{{.Data.Username}}</span></p>
 <form method="post" action="/lock" class="form">
@@ -55,6 +57,21 @@
       if(closed) closed.style.display = show ? '' : 'none';
     });
   });
+})();
+</script>
+<script>
+(function () {
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function tick() {
+    var el = document.getElementById("clock");
+    if (!el) return;
+    var d = new Date();
+    var h12 = d.getHours() % 12 || 12;
+    el.textContent = pad(h12) + ":" + pad(d.getMinutes()) +
+      " | " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  tick();
+  setInterval(tick, 1000);
 })();
 </script>
 <footer>CashierPOS Go — يعمل محليًا على SQLite</footer>

@@ -1,7 +1,7 @@
 {{template "chrome-top" .}}
 
 <h1>المستخدمون</h1>
-<p><a class="btn btn-primary" href="/users/new">{{template "icon-plus"}} مستخدم جديد</a></p>
+<p><a class="btn btn-primary" href="/users/new">{{template "icon-plus"}} مستخدم جديد</a> <a class="btn" href="/users/permissions-matrix">مصفوفة الصلاحيات</a></p>
 {{if .Data}}
 <div class="table-wrap">
 <table><tr><th>اسم المستخدم</th><th>الاسم الكامل</th><th>الدور</th><th>الهاتف</th><th>العميل المرتبط</th><th>مفعّل</th><th>يجب تغيير كلمة السر</th><th>أُنشئ</th><th>إجراءات</th></tr>

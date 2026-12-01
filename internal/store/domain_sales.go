@@ -112,6 +112,10 @@ type InvoiceDetail struct {
 	CancelReason string
 	CanceledBy   string
 	CanceledAt   string
+	// CustomerPhone is the stored customer phone, for the WhatsApp
+	// share pre-fill only (M9-2: pre-filled default, never written
+	// back — the entered number is transient).
+	CustomerPhone string
 }
 
 // InvoicePayment is one Payments row.
@@ -1515,21 +1519,21 @@ func (s *Store) GetInvoice(ctx context.Context, user *auth.User, id int64) (*Inv
 		return nil, errors.New("يلزم تسجيل الدخول")
 	}
 	var d InvoiceDetail
-	var custName sql.NullString
+	var custName, custPhone sql.NullString
 	var notes, cancelReason, canceledBy, canceledAt sql.NullString
 	var shiftID sql.NullInt64
 	var ownerID int64
 	err := s.DB.QueryRowContext(ctx, `SELECT i.InvoiceID,i.InvoiceNumber,i.CustomerID,c.CustomerName,
 		i.SaleType,i.TotalAmount,i.Discount,i.PromoDiscount,i.NetAmount,i.PaidAmount,
 		i.RemainingAmount,i.PaymentMethod,i.UserName,i.InvoiceDate,i.IsCanceled,i.Notes,
-		i.CancelReason,i.CanceledBy,i.CanceledAt,i.ShiftID,i.UserID,
+		i.CancelReason,i.CanceledBy,i.CanceledAt,i.ShiftID,i.UserID,c.Phone,
 		EXISTS(SELECT 1 FROM Returns r WHERE r.InvoiceID=i.InvoiceID)
 		FROM Invoices i LEFT JOIN Customers c ON c.CustomerID=i.CustomerID WHERE i.InvoiceID=?`, id).
 		Scan(&d.Summary.ID, &d.Summary.Number, &d.Summary.CustomerID, &custName,
 			&d.Summary.SaleType, &d.Summary.Total, &d.Summary.Discount, &d.Summary.PromoDiscount,
 			&d.Summary.Net, &d.Summary.Paid, &d.Summary.Remaining, &d.Summary.PaymentMethod,
 			&d.Summary.UserName, &d.Summary.Date, &d.Summary.IsCanceled, &notes,
-			&cancelReason, &canceledBy, &canceledAt, &shiftID, &ownerID, &d.Summary.HasReturns)
+			&cancelReason, &canceledBy, &canceledAt, &shiftID, &ownerID, &custPhone, &d.Summary.HasReturns)
 	if err == sql.ErrNoRows {
 		return nil, errors.New("الفاتورة غير موجودة")
 	}
@@ -1540,6 +1544,7 @@ func (s *Store) GetInvoice(ctx context.Context, user *auth.User, id int64) (*Inv
 		return nil, ErrInvoiceForbidden
 	}
 	d.Summary.CustomerName = custName.String
+	d.CustomerPhone = custPhone.String
 	d.Notes = notes.String
 	d.CancelReason = cancelReason.String
 	d.CanceledBy = canceledBy.String

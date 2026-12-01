@@ -15,6 +15,12 @@
    section colours (blue/green/amber/purple/grey, one per section) are
    gone: every section highlighted meant nothing led. */
 .hub-chip[aria-expanded="true"]{background:var(--surface-muted);border-top:4px solid var(--accent)}
+/* M12 L7#29: in dark mode the expanded chip's --surface-muted face is
+   #27272a, but buttons keep dark #171717 text (the light-face button
+   rule wins over .hub-chip's color) — 1.2:1, unreadable. Keep the
+   light button face in dark mode too; the accent top border above
+   stays the expansion indicator. */
+body.dark .hub-chip[aria-expanded="true"]{background:#e5e5e5}
 .hub-panel{margin:4px 0 12px}
 .hub-panel .hub{margin-top:0}
 .hub-latest{margin:12px 0;padding:20px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
@@ -80,7 +86,7 @@
   {{if gt .Data.NearExpiryCount 0}}<span>يوجد {{.Data.NearExpiryCount}} صنف ينتهي خلال 7 أيام.</span>{{end}}
   {{if gt .Data.VendorDueCount 0}}<span>يوجد {{.Data.VendorDueCount}} مورد له مستحقات قريبة.</span>{{end}}
   {{if .Data.ShowDuePayablesReminder}}<span>تنبيه المستحقات: يوجد {{.Data.DuePayablesCount}} مستحق واجب السداد أو قريب الاستحقاق — <a href="/payables/alerts">عرض المستحقات المستحقة</a></span>{{end}}
-  {{if gt .PendingEvidence 0}}<span>{{.PendingEvidence}} بانتظار مراجعة دليل الدفع — <a href="/orders">عرض الطلبات</a></span>{{end}}
+  {{if gt .PendingEvidence 0}}<span>{{.PendingEvidence}} بانتظار مراجعة دليل الدفع — <a href="/orders?tab=evidence">عرض الطلبات</a></span>{{end}}
   <button type="button" class="btn btn-small hub-dismiss" data-dismiss="hub-alerts-band">إغلاق</button>
 </div>
 {{end}}
@@ -133,6 +139,8 @@
   {{if can .User "access_daily_close"}}<a href="/dailyclose" data-label="الإغلاق اليومي">الإغلاق اليومي</a>{{end}}
   {{if can .User "view_audit"}}<a href="/audit" data-label="التدقيق">التدقيق</a>{{end}}
   {{if can .User "access_settings"}}<a href="/settings" data-label="الإعدادات">الإعدادات</a>{{end}}
+  {{if can .User "view_audit"}}<a href="/alerts" data-label="تنبيهات المخزون">تنبيهات المخزون</a>{{end}}
+  {{if can .User "manage_notifications"}}<a href="/notifications/manage" data-label="إدارة الإشعارات">إدارة الإشعارات</a>{{end}}
   <a href="/notifications" data-label="التنبيهات">التنبيهات</a>
 </div>
 
@@ -227,6 +235,10 @@
   {{if can .User "access_daily_close"}}<a class="card" href="/dailyclose"><span class="card-icon">{{template "icon-lock"}}</span><span class="card-title">الإغلاق اليومي</span><span class="card-desc">إغلاق يوم العمل</span></a>{{end}}
   {{if can .User "view_audit"}}<a class="card" href="/audit"><span class="card-icon">{{template "icon-shield"}}</span><span class="card-title">التدقيق</span><span class="card-desc">إجراءات وتنبيهات التدقيق</span></a>{{end}}
   {{if can .User "access_settings"}}<a class="card" href="/settings"><span class="card-icon">{{template "icon-gear"}}</span><span class="card-title">الإعدادات</span><span class="card-desc">المحل والنسخ الاحتياطي</span></a>{{end}}
+  {{/* M11-5: Python hub s5 tile "إدارة الإشعارات" (hub.py:233) had no
+     Go hub card although /notifications/manage exists — Admin/Manager
+     only (manage_notifications), same gate as the page. */}}
+  {{if can .User "manage_notifications"}}<a class="card" href="/notifications/manage"><span class="card-icon">{{template "icon-bell"}}</span><span class="card-title">إدارة الإشعارات</span><span class="card-desc">قوالب وإرسال الإشعارات</span></a>{{end}}
   <a class="card" href="/notifications"><span class="card-icon">{{template "icon-alert"}}</span><span class="card-title">التنبيهات</span><span class="card-desc">تنبيهاتك غير المقروءة {{if gt .UnreadNotif 0}}<span class="count num">{{.UnreadNotif}}</span>{{end}}</span></a>
 </div></div>
 

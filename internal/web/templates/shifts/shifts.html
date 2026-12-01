@@ -126,6 +126,10 @@
   {{if .Data.CanReviewCashCount}}
   <h2>العدّات المنتظرة للمراجعة</h2>
   {{if .Data.PendingCounts}}
+  {{/* M12 P-28: the pending-count hint (Python cash.py
+     _pending_hint_text) — the count state; the none state ("لا توجد
+     عدّات بانتظار المراجعة") is the {{else}} below. */}}
+  <p class="hint">يوجد {{len .Data.PendingCounts}} عدّ بانتظار المراجعة — اختر عدّاً ثم اضغط «اعتماد» أو «رفض»</p>
   <div class="table-wrap">
   <table>
     <thead><tr><th>الكاشير</th><th>الشيفت</th><th>المعدود</th><th>المتوقع</th><th>الفرق</th><th>الحالة</th><th></th></tr></thead>

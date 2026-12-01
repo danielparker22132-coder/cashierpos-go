@@ -456,10 +456,11 @@ func (s *Store) UpdateProduct(ctx context.Context, user *auth.User, id int64, in
 		return nil, err
 	}
 	// G-8: price drop — fire once per lowering of the retail price, to
-	// staff who previously sold the product (NotifyPriceDrop's own
-	// targeting + per-product+price dedupe). Best effort: a notification
-	// failure must never fail the product update itself. A raise or an
-	// unchanged price never fires (NotifyPriceDrop refuses new >= old).
+	// the product's cart holders + previous buyers (NotifyPriceDrop's
+	// own targeting, Python resolve_targets — M10 P-20 — + per-product
+	// +price dedupe). Best effort: a notification failure must never
+	// fail the product update itself. A raise or an unchanged price
+	// never fires (NotifyPriceDrop refuses new >= old).
 	if prod.RetailPrice < oldRetail {
 		_, _ = s.NotifyPriceDrop(ctx, user, id, prod.Name, int64(oldRetail), int64(prod.RetailPrice))
 	}

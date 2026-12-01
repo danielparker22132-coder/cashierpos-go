@@ -95,7 +95,24 @@ func trigMustSale(t *testing.T, s *store.Store, u *auth.User, customerID, pid in
 	}
 }
 
+// trigLinkedBuyer creates a customer-role ("User") login account linked
+// to a Customers row — the Python "previous buyer" (M10 P-20:
+// notifications.py _previous_buyer_ids links via Users.CustomerID).
+func trigLinkedBuyer(t *testing.T, s *store.Store, name string, customerID int64) *auth.User {
+	t.Helper()
+	u := trigMustUser(t, s, name, auth.RoleCustomer)
+	if _, err := s.DB.Exec(`UPDATE Users SET CustomerID=? WHERE UserID=?`, customerID, u.ID); err != nil {
+		t.Fatalf("link buyer user: %v", err)
+	}
+	return u
+}
+
 // --- G-8: price drop ---
+//
+// M10 P-20: the price-drop audience is Python resolve_targets —
+// customer-role accounts holding the product in a cart or linked to a
+// customer that bought it (cash customer 1 excluded). Staff sellers are
+// never targets.
 
 func TestParityTriggersPriceDrop(t *testing.T) {
 	s, err := store.OpenTest()
@@ -115,16 +132,20 @@ func TestParityTriggersPriceDrop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCustomer: %v", err)
 	}
+	buyer := trigLinkedBuyer(t, s, "trig-buyer", custID)
 	if _, err := s.OpenShift(ctx, cashier, 10000, false); err != nil {
 		t.Fatalf("OpenShift: %v", err)
 	}
-	// The cashier sells 1 unit to a REGISTERED customer: the price-drop
-	// audience is staff who previously sold the product (cash-customer
-	// sales included — the audience is staff sellers, CustomerID 1 is
-	// the cash customer and carries no username).
+	// The cashier sells 1 unit to a REGISTERED customer. The price-drop
+	// audience is the previous buyer (the customer-role account linked
+	// to that customer) — never the selling cashier, and never a sale
+	// to the cash customer (CustomerID 1, excluded).
 	trigMustSale(t, s, cashier, custID, p.ID, 1000, 2000)
 	if n := trigUnread(t, s, cashier); n != 0 {
 		t.Fatalf("sale itself must not notify: cashier unread = %d, want 0", n)
+	}
+	if n := trigUnread(t, s, buyer); n != 0 {
+		t.Fatalf("sale itself must not notify: buyer unread = %d, want 0", n)
 	}
 
 	// Lower the retail price 2000 -> 1500.
@@ -137,19 +158,22 @@ func TestParityTriggersPriceDrop(t *testing.T) {
 	if _, err := s.UpdateProduct(ctx, admin, p.ID, in); err != nil {
 		t.Fatalf("UpdateProduct (lower): %v", err)
 	}
-	if n := trigUnread(t, s, cashier); n != 1 {
-		t.Fatalf("after price drop, cashier unread = %d, want 1", n)
+	if n := trigUnread(t, s, buyer); n != 1 {
+		t.Fatalf("after price drop, buyer unread = %d, want 1", n)
 	}
-	inbox := trigInboxTypes(t, s, cashier)
+	if n := trigUnread(t, s, cashier); n != 0 {
+		t.Fatalf("after price drop, cashier unread = %d, want 0 (sellers are not targets)", n)
+	}
+	inbox := trigInboxTypes(t, s, buyer)
 	if len(inbox) != 1 || inbox[0].Type != store.NotifPriceDrop || inbox[0].LinkedProductID != p.ID {
-		t.Fatalf("cashier inbox = %+v, want 1 price_drop for product %d", inbox, p.ID)
+		t.Fatalf("buyer inbox = %+v, want 1 price_drop for product %d", inbox, p.ID)
 	}
-	// Staff who never sold the product get nothing.
+	// Staff who never bought the product get nothing.
 	if n := trigUnread(t, s, admin); n != 0 {
-		t.Fatalf("admin unread = %d, want 0 (never sold it)", n)
+		t.Fatalf("admin unread = %d, want 0 (never bought it)", n)
 	}
 	if n := trigUnread(t, s, manager); n != 0 {
-		t.Fatalf("manager unread = %d, want 0 (never sold it)", n)
+		t.Fatalf("manager unread = %d, want 0 (never bought it)", n)
 	}
 
 	// Raising the price again fires nothing.
@@ -159,8 +183,8 @@ func TestParityTriggersPriceDrop(t *testing.T) {
 	if _, err := s.UpdateProduct(ctx, admin, p.ID, in); err != nil {
 		t.Fatalf("UpdateProduct (raise): %v", err)
 	}
-	if n := trigUnread(t, s, cashier); n != 1 {
-		t.Fatalf("after price raise, cashier unread = %d, want 1 (no re-fire)", n)
+	if n := trigUnread(t, s, buyer); n != 1 {
+		t.Fatalf("after price raise, buyer unread = %d, want 1 (no re-fire)", n)
 	}
 }
 
@@ -254,7 +278,8 @@ func TestParityTriggersOffer(t *testing.T) {
 	wantAll(3, "after edit newly-live")
 }
 
-// Product-targeted offer: only staff who previously sold the product.
+// Product-targeted offer: only the cart holders + previous buyers of
+// the product (M10 P-20) — never the selling staff.
 func TestParityTriggersOfferProductTargeting(t *testing.T) {
 	s, err := store.OpenTest()
 	if err != nil {
@@ -273,6 +298,7 @@ func TestParityTriggersOfferProductTargeting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCustomer: %v", err)
 	}
+	buyer := trigLinkedBuyer(t, s, "trig-buyer", custID)
 	if _, err := s.OpenShift(ctx, cashier, 10000, false); err != nil {
 		t.Fatalf("OpenShift: %v", err)
 	}
@@ -284,14 +310,17 @@ func TestParityTriggersOfferProductTargeting(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateOffer product-targeted: %v", err)
 	}
-	if n := trigUnread(t, s, cashier); n != 1 {
-		t.Fatalf("previous seller unread = %d, want 1", n)
+	if n := trigUnread(t, s, buyer); n != 1 {
+		t.Fatalf("previous buyer unread = %d, want 1", n)
+	}
+	if n := trigUnread(t, s, cashier); n != 0 {
+		t.Fatalf("cashier unread = %d, want 0 (sellers are not targets)", n)
 	}
 	if n := trigUnread(t, s, admin); n != 0 {
-		t.Fatalf("admin unread = %d, want 0 (never sold it)", n)
+		t.Fatalf("admin unread = %d, want 0 (never bought it)", n)
 	}
 	if n := trigUnread(t, s, manager); n != 0 {
-		t.Fatalf("manager unread = %d, want 0 (never sold it)", n)
+		t.Fatalf("manager unread = %d, want 0 (never bought it)", n)
 	}
 }
 

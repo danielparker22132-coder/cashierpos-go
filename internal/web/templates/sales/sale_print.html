@@ -6,7 +6,7 @@
   {{/* Receipt line — the signature one-liner (number — net total —
      method), the same strip the hub latest-invoices carry. */}}
   <p class="receipt-line">فاتورة {{$inv.Summary.Number}} — {{egp $inv.Summary.Net}} — {{payMethodAr $inv.Summary.PaymentMethod}}</p>
-  <p class="print-center">{{$inv.Summary.Date}}</p>
+  <p class="print-center">{{ledgerTime $inv.Summary.Date}}</p>
   <p>العميل: {{$inv.Summary.CustomerName}} | البائع: {{$inv.Summary.UserName}}</p>
   {{$hasApprox := false}}{{range $ln := $inv.Lines}}{{if approxSaleLine $ln.UnitPrice $ln.Qty $ln.TotalPrice $ln.ItemDiscount}}{{$hasApprox = true}}{{end}}{{end}}
 <div class="table-wrap">
@@ -37,8 +37,134 @@
   <p>العروض المطبقة:</p>
   <ul>{{range $o := $inv.Offers}}<li>{{$o.Name}} — وفّر {{egp $o.Saved}}</li>{{end}}</ul>
   {{end}}
+  {{/* M9-3: later-payments record on print (Python
+     print_invoice.py:61 later_payments + the A4 section "دفعات
+     لاحقة على الفاتورة"). The at-sale payment is NOT a later
+     payment, so the section hides when nothing remains; 'مرتجع'
+     reversal rows stay. */}}
+  {{$later := index .Data "laterPayments"}}
+  {{if $later}}
+  <h2>دفعات لاحقة على الفاتورة</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>التاريخ</th><th>الطريقة</th><th>المبلغ</th><th>البيان</th></tr></thead>
+    <tbody>
+    {{range $pay := $later}}
+      <tr><td>{{dateAr $pay.Date}}</td><td>{{payMethodAr $pay.Method}}</td><td class="num">{{egp $pay.Amount}}</td><td>{{$pay.Notes}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{end}}
   {{if $inv.Summary.IsCanceled}}<p><span class="strong">هذه الفاتورة ملغاة</span></p>{{end}}
   {{if $hasApprox}}<p>≈ سعر وحدة متوسط تقريبي</p>{{end}}
-  <p class="no-print"><button onclick="window.print()">طباعة</button> <a href="/sales/{{$inv.Summary.ID}}">عودة</a></p>
+  <p class="no-print"><button onclick="window.print()">طباعة</button> <a href="/sales/{{$inv.Summary.ID}}">عودة</a> | <a href="/sales/{{$inv.Summary.ID}}/whatsapp">إرسال واتساب</a></p>
+  {{/* M9-1: receipt save-as-image (PNG). Python renders the 80mm
+     thermal receipt to a PNG (receipt_image, width 380) and puts it
+     on the clipboard; the web has no clipboard and no Qt, so the
+     same receipt is drawn client-side onto a canvas (same fields,
+     same order as Python receipt_html) and downloaded as PNG. */}}
+  <div class="no-print">
+    <h2>صورة الفاتورة (PNG)</h2>
+    <p class="hint">نفس إيصال الفاتورة أعلاه — حمّلها كصورة وأرسلها واتساب أو احفظها.</p>
+    <canvas id="receiptCanvas" width="380" height="600" style="border:1px solid var(--border,#ccc);max-width:100%"></canvas>
+    <p><button id="receiptDownload" type="button">تنزيل صورة الفاتورة (PNG)</button></p>
+  </div>
+  <script type="application/json" id="receipt-data">{{index .Data "receiptJSON"}}</script>
+  <script>
+  (function () {
+    var data = JSON.parse(document.getElementById('receipt-data').textContent);
+    var canvas = document.getElementById('receiptCanvas');
+    var ctx = canvas.getContext('2d');
+    var W = 380, PAD = 8, LH = 18;
+    function hr(y) {
+      ctx.beginPath(); ctx.setLineDash([4, 3]);
+      ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    function fit(text, maxW) {
+      var t = String(text);
+      while (t.length > 1 && ctx.measureText(t).width > maxW) t = t.slice(0, -2) + '…';
+      return t;
+    }
+    function draw() {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, canvas.height);
+      ctx.fillStyle = '#000000'; ctx.direction = 'rtl';
+      var y = PAD + 14, xR = W - PAD, xL = PAD;
+      ctx.textAlign = 'center'; ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(data.store, W / 2, y); y += LH + 4;
+      hr(y); y += LH;
+      ctx.font = '12px sans-serif';
+      if (data.canceled) {
+        ctx.font = 'bold 13px sans-serif';
+        ctx.fillText('*** فاتورة ملغاة ***', W / 2, y); y += LH;
+        ctx.font = '12px sans-serif';
+      }
+      ctx.textAlign = 'right';
+      ctx.fillText('رقم الفاتورة: ' + data.number, xR, y); y += LH;
+      ctx.fillText('التاريخ: ' + data.date, xR, y); y += LH;
+      ctx.fillText('الكاشير: ' + data.cashier, xR, y); y += LH;
+      if (data.customer && data.customer !== 'عميل نقدي') {
+        ctx.fillText('العميل: ' + data.customer, xR, y); y += LH;
+      }
+      hr(y); y += LH;
+      ctx.textAlign = 'right';
+      data.lines.forEach(function (ln) {
+        ctx.fillText(fit(ln.name, 140), xR, y);
+        ctx.textAlign = 'center';
+        ctx.fillText(ln.qty, 205, y);
+        ctx.fillText(ln.price, 140, y);
+        ctx.textAlign = 'left';
+        ctx.fillText(ln.total, xL, y);
+        ctx.textAlign = 'right';
+        y += LH;
+      });
+      if (!data.lines.length) { ctx.fillText('لا توجد أصناف', xR, y); y += LH; }
+      hr(y); y += LH;
+      if (data.hasDiscount) {
+        ctx.fillText('الإجمالي: ' + data.total, xR, y); y += LH;
+        ctx.fillText('الخصم: ' + data.discount, xR, y); y += LH;
+      }
+      data.offers.forEach(function (o) {
+        ctx.fillText('عرض ' + o.name + ': وفّر ' + o.saved, xR, y); y += LH;
+      });
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('الصافي: ' + data.net, xR, y); y += LH;
+      ctx.font = '12px sans-serif';
+      ctx.fillText('المدفوع: ' + data.paid, xR, y); y += LH;
+      if (data.hasRemaining) {
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('المتبقي: ' + data.remaining, xR, y); y += LH;
+        ctx.font = '12px sans-serif';
+      }
+      if (data.laterPayments && data.laterPayments.length) {
+        hr(y); y += LH;
+        ctx.textAlign = 'center'; ctx.font = 'bold 12px sans-serif';
+        ctx.fillText('سجل السداد اللاحق', W / 2, y); y += LH;
+        ctx.font = '12px sans-serif'; ctx.textAlign = 'right';
+        data.laterPayments.forEach(function (p) {
+          ctx.fillText(p.date + ' ← ' + p.amount, xR, y); y += LH;
+        });
+      }
+      hr(y); y += LH;
+      ctx.textAlign = 'center'; ctx.font = 'bold 12px sans-serif';
+      ctx.fillText('شكراً لتعاملكم معنا', W / 2, y); y += LH;
+      return y + PAD;
+    }
+    var h = draw();
+    canvas.height = h;
+    draw();
+    document.getElementById('receiptDownload').addEventListener('click', function () {
+      canvas.toBlob(function (blob) {
+        if (!blob) return;
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'فاتورة-' + data.number + '.png';
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      }, 'image/png');
+    });
+  })();
+  </script>
 </div>
 {{template "chrome-bottom" .}}

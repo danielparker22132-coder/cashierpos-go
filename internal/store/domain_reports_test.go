@@ -305,6 +305,35 @@ func TestReportsCSVAndDashboard(t *testing.T) {
 		t.Fatal("cashier should not export CSV")
 	}
 
+	// M11-4: customer-statement CSV — Python's columns in Python's
+	// order, the customer's actual rows. Seeded customer 2 has one
+	// invoice in range (No. 2, 2026-11-25, net 12000 / paid 5000 /
+	// remaining 7000 cents); the canceled invoice 3 belongs to
+	// customer 1 and must not appear.
+	custCSV, custName, err := s.ExportCustomerReportCSV(ctx, admin, 2, from, to)
+	if err != nil {
+		t.Fatalf("ExportCustomerReportCSV: %v", err)
+	}
+	if !strings.HasSuffix(custName, ".csv") {
+		t.Fatalf("customer csv filename = %q", custName)
+	}
+	lines := strings.Split(strings.TrimRight(strings.TrimPrefix(string(custCSV), "\ufeff"), "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("customer CSV lines = %d, want 2 (header + 1 row): %q", len(lines), string(custCSV))
+	}
+	if lines[0] != "رقم الفاتورة,التاريخ,الصافي,المدفوع,المتبقي" {
+		t.Fatalf("customer CSV header = %q", lines[0])
+	}
+	if lines[1] != "2,25/11/2026,120.00,50.00,70.00" {
+		t.Fatalf("customer CSV row = %q, want 2,25/11/2026,120.00,50.00,70.00", lines[1])
+	}
+	if _, _, err := s.ExportCustomerReportCSV(ctx, cashier, 2, from, to); err == nil {
+		t.Fatal("cashier (may view the report) must not export the customer CSV")
+	}
+	if _, _, err := s.ExportCustomerReportCSV(ctx, admin, 999, from, to); err == nil {
+		t.Fatal("missing customer CSV should error")
+	}
+
 	// Dashboard + shift monitor (today-based values use seeded 2026-11-25 rows,
 	// so only structural assertions here).
 	// M4-1: the global sweep closes previous-day open shifts before
