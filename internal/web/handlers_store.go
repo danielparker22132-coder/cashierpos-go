@@ -290,10 +290,10 @@ type storeHomeData struct {
 	HasOffers   bool // any offer product in the FILTERED catalog (shown)
 	FAQ         []faqItem
 	// NoFilter is the single "no filter active" condition (IQ-M3):
-	// no category/search/offer filter AND maxPrice at its default
-	// AND inStock off. sort is ordering-only, NOT a filter — a sort
-	// never hides a product, so it does not count here. The hero +
-	// admin slides + home sections render only when NoFilter.
+	// no category/search/section/offer filter AND maxPrice at its
+	// default AND inStock off. sort is ordering-only, NOT a filter —
+	// a sort never hides a product, so it does not count here. The
+	// hero + admin slides + home sections render only when NoFilter.
 	NoFilter bool
 }
 
@@ -306,8 +306,9 @@ type faqItem struct {
 }
 
 // homeSection is one home-page category section (lane S1): a title, a
-// "عرض الكل" link to the existing category filter, and up to
-// homeSectionCap products.
+// "عرض الكل" link (to the existing category filter, or to the section's
+// own ?section= view for the name-matched Apple/earbuds sections), and
+// up to homeSectionCap products.
 type homeSection struct {
 	Title    string
 	AllHref  string
@@ -399,15 +400,61 @@ func homeBestsellers(products []*store.StoreProduct, rankedIDs []int64) ([]*stor
 	return sorted, false
 }
 
+// nameContainsAny reports whether name contains any of the needles,
+// case-insensitively (strings.ToLower; Arabic needles are unaffected
+// by lower-casing).
+func nameContainsAny(name string, needles ...string) bool {
+	lower := strings.ToLower(name)
+	for _, n := range needles {
+		if strings.Contains(lower, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// isApplePhone is the "موبايلات Apple" section predicate (G10): a
+// موبايلات product whose name mentions iPhone/Apple/ابل.
+func isApplePhone(p *store.StoreProduct) bool {
+	return p.Category == "موبايلات" && nameContainsAny(p.Name, "iphone", "apple", "ابل")
+}
+
+// isEarbudsProduct is the "إيربودز" section predicate (G10): a
+// سماعات product whose name mentions AirPods/إيربودز.
+func isEarbudsProduct(p *store.StoreProduct) bool {
+	return p.Category == "سماعات" && nameContainsAny(p.Name, "airpods", "إيربودز")
+}
+
+// parseSectionFilter normalises the ?section= filter: "apple" and
+// "earbuds" only. Anything else (including "") means no section
+// filter — an unknown value falls back to the unfiltered view, like
+// an unparseable sort/maxPrice. A single ?search= value cannot
+// express these sections: each predicate is an OR over several
+// needles in two languages (iphone/apple/ابل, airpods/إيربودز), so
+// the sections need their own filter rather than a search link.
+func parseSectionFilter(v string) string {
+	switch strings.TrimSpace(v) {
+	case "apple", "earbuds":
+		return strings.TrimSpace(v)
+	default:
+		return ""
+	}
+}
+
 // buildHomeSections builds the category sections (lane S1), in display
 // order: موبايلات Apple, ساعات ذكية, إيربودز, then Elprof's own
 // catalog categories (موبايلات, سماعات, شواحن وباور بانك, جرابات
 // وحماية — ساعات ذكية already shown above, so it is not repeated).
-// "موبايلات Apple" = موبايلات whose name mentions iPhone/Apple/ابل;
-// "إيربودز" = سماعات whose name mentions AirPods/إيربودز. A section
-// renders only when it has at least one product; each is capped at
-// homeSectionCap. Products may repeat across sections, as on the
-// reference (a bestseller is also listed under its category).
+// "موبايلات Apple" = موبايلات whose name mentions iPhone/Apple/ابل
+// (isApplePhone); "إيربودز" = سماعات whose name mentions
+// AirPods/إيربودز (isEarbudsProduct). A section renders only when it
+// has at least one product; each is capped at homeSectionCap.
+// Products may repeat across sections, as on the reference (a
+// bestseller is also listed under its category).
+// G10: the two name-matched sections link to their own ?section=
+// filtered view — NOT to the broad category, which would list every
+// phone / every headphone. The plain-category sections keep their
+// /?category= links.
 func buildHomeSections(products []*store.StoreProduct) []homeSection {
 	capAt := func(in []*store.StoreProduct) []*store.StoreProduct {
 		if len(in) > homeSectionCap {
@@ -424,28 +471,19 @@ func buildHomeSections(products []*store.StoreProduct) []homeSection {
 		}
 		return out
 	}
-	containsAny := func(name string, needles ...string) bool {
-		lower := strings.ToLower(name)
-		for _, n := range needles {
-			if strings.Contains(lower, n) {
-				return true
-			}
-		}
-		return false
-	}
 	var apple, earbuds []*store.StoreProduct
 	for _, p := range products {
-		if p.Category == "موبايلات" && containsAny(p.Name, "iphone", "apple", "ابل") {
+		if isApplePhone(p) {
 			apple = append(apple, p)
 		}
-		if p.Category == "سماعات" && containsAny(p.Name, "airpods", "إيربودز") {
+		if isEarbudsProduct(p) {
 			earbuds = append(earbuds, p)
 		}
 	}
 	sections := []homeSection{
-		{Title: "موبايلات Apple", AllHref: "/?category=" + url.QueryEscape("موبايلات"), Products: capAt(apple)},
+		{Title: "موبايلات Apple", AllHref: "/?section=apple", Products: capAt(apple)},
 		{Title: "ساعات ذكية", AllHref: "/?category=" + url.QueryEscape("ساعات ذكية"), Products: capAt(byCat("ساعات ذكية"))},
-		{Title: "إيربودز", AllHref: "/?category=" + url.QueryEscape("سماعات"), Products: capAt(earbuds)},
+		{Title: "إيربودز", AllHref: "/?section=earbuds", Products: capAt(earbuds)},
 		{Title: "موبايلات", AllHref: "/?category=" + url.QueryEscape("موبايلات"), Products: capAt(byCat("موبايلات"))},
 		{Title: "سماعات", AllHref: "/?category=" + url.QueryEscape("سماعات"), Products: capAt(byCat("سماعات"))},
 		{Title: "شواحن وباور بانك", AllHref: "/?category=" + url.QueryEscape("شواحن وباور بانك"), Products: capAt(byCat("شواحن وباور بانك"))},
@@ -535,6 +573,11 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	category := strings.TrimSpace(q.Get("category"))
 	search := strings.TrimSpace(q.Get("search"))
+	// G10: ?section=apple / ?section=earbuds narrows the grid to
+	// exactly the products of the matching home section (the
+	// section predicates isApplePhone / isEarbudsProduct). Unknown
+	// values parse to "" = no section filter.
+	section := parseSectionFilter(q.Get("section"))
 	sortParam := strings.TrimSpace(q.Get("sort"))
 	maxPrice := defaultCatalogMaxPrice
 	if v := strings.TrimSpace(q.Get("maxPrice")); v != "" {
@@ -549,6 +592,12 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	shown := make([]*store.StoreProduct, 0, len(products))
 	for _, p := range products {
 		if category != "" && p.Category != category {
+			continue
+		}
+		if section == "apple" && !isApplePhone(p) {
+			continue
+		}
+		if section == "earbuds" && !isEarbudsProduct(p) {
 			continue
 		}
 		if offerOnly && !p.IsOffer {
@@ -582,8 +631,10 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	// empty grid under a 16,500 EGP Oppo hero). sort is ordering-only
 	// and does not count: it never hides a product. The hero is
 	// picked from the SHOWN list, never the full catalog, so it can
-	// never show a product the grid hides.
-	noFilter := category == "" && search == "" && !offerOnly &&
+	// never show a product the grid hides. G10: a ?section= filter
+	// counts as filtered too — the section view shows only its own
+	// products, so the hero/sections must not render above it.
+	noFilter := category == "" && search == "" && section == "" && !offerOnly &&
 		maxPrice == defaultCatalogMaxPrice && !inStock
 	hero := ""
 	slides := []heroSlide(nil)
@@ -719,6 +770,42 @@ func rewriteUnsplashWidth(raw string, w int) string {
 type storeProductData struct {
 	storePageData
 	Product *store.StoreProduct
+	// Related lists same-category siblings of Product (lane G7); nil
+	// when there are none, so the template renders no section at all.
+	Related []*store.StoreProduct
+}
+
+// relatedProductsCap is the max number of related products shown on a
+// product detail page (lane G7): one full desktop row of the shared
+// product-card grid (4 columns at >=64rem in store.css).
+const relatedProductsCap = 4
+
+// relatedProducts returns the same-category siblings of viewed, newest
+// first (highest ProductID first — IDs are auto-increment, so this is
+// deterministic across calls), excluding viewed itself, capped at
+// relatedProductsCap. An uncategorized product (empty Category) has no
+// "same category" to relate by and gets none. Stock-0 siblings are
+// included: they render through the shared card with «نفذت الكمية»
+// and a disabled Add button, exactly as on the home page, never as
+// buyable items.
+func relatedProducts(products []*store.StoreProduct, viewed *store.StoreProduct) []*store.StoreProduct {
+	if viewed == nil || viewed.Category == "" {
+		return nil
+	}
+	same := make([]*store.StoreProduct, 0, relatedProductsCap)
+	for _, p := range products {
+		if p.ID != viewed.ID && p.Category == viewed.Category {
+			same = append(same, p)
+		}
+	}
+	sort.Slice(same, func(i, j int) bool { return same[i].ID > same[j].ID })
+	if len(same) > relatedProductsCap {
+		same = same[:relatedProductsCap]
+	}
+	if len(same) == 0 {
+		return nil
+	}
+	return same
 }
 
 func (s *Server) handleStoreProduct(w http.ResponseWriter, r *http.Request) {
@@ -759,6 +846,7 @@ func (s *Server) handleStoreProduct(w http.ResponseWriter, r *http.Request) {
 	_ = s.render(w, r, "store_product.html", Page{Title: found.Name, Data: storeProductData{
 		storePageData: s.storeChrome("product"),
 		Product:       found,
+		Related:       relatedProducts(products, found),
 	}})
 }
 

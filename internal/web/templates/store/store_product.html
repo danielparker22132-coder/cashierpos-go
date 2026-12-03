@@ -23,6 +23,10 @@
     <button type="button" class="store-btn store-btn-primary" data-add-to-cart="{{.Data.Product.ID}}" data-add-to-cart-qty="detail-qty"{{if or (eq .Data.Product.StockQty 0) $unavail}} disabled{{end}}>أضف إلى السلة</button>
     <a class="store-btn" href="/cart">عرض السلة</a>
   </div>
+</div>{{if .Data.Related}}<section class="store-home-section store-related" aria-label="منتجات مشابهة">
+  <div class="store-section-head"><h2>منتجات مشابهة</h2></div>
+  <div class="store-section-grid">{{range .Data.Related}}{{template "store-product-card" .}}{{end}}</div>
+</section>{{end}}
   <p><a href="/">عودة إلى المتجر</a></p>
-</div>{{else}}<p class="store-empty">المنتج غير موجود. <a href="/">عودة إلى المتجر</a></p>{{end}}
+{{else}}<p class="store-empty">المنتج غير موجود. <a href="/">عودة إلى المتجر</a></p>{{end}}
 {{template "store-bottom" .}}

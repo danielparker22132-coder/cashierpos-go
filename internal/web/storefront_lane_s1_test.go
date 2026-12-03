@@ -96,8 +96,14 @@ func TestStorefrontLaneS1_HomeSections(t *testing.T) {
 	if !strings.Contains(body, "عرض الكل") {
 		t.Fatalf("no عرض الكل link on home")
 	}
-	if want := "/?category=" + url.QueryEscape("موبايلات"); !strings.Contains(body, want) {
-		t.Fatalf("Apple section عرض الكل link %q missing", want)
+	// G10: the Apple section's "عرض الكل" links to the Apple-only
+	// filtered view (/?section=apple), NOT to the broad موبايلات
+	// category — the old /?category=موبايلات link listed every phone.
+	if apple := s1Section(body, "موبايلات Apple"); !strings.Contains(apple, `href="/?section=apple"`) {
+		t.Fatalf("Apple section عرض الكل link is not /?section=apple: %q", truncate(apple, 400))
+	}
+	if buds := s1Section(body, "إيربودز"); !strings.Contains(buds, `href="/?section=earbuds"`) {
+		t.Fatalf("earbuds section عرض الكل link is not /?section=earbuds: %q", truncate(buds, 400))
 	}
 	// Bestsellers fallback (no sales yet): newest in-stock product —
 	// the last S1 insert — is in the relabelled "وصل حديثاً" section.
