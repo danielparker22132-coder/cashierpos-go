@@ -44,12 +44,9 @@ func TestSettingsStoreProfileAndLock(t *testing.T) {
 	if err := s.SaveAutoLockMinutes(ctx, admin, 601); err == nil {
 		t.Fatal("auto-lock above 600 should be refused")
 	}
-	if err := s.SetDarkMode(ctx, admin, true); err != nil {
-		t.Fatalf("SetDarkMode: %v", err)
-	}
-	if !s.GetDarkMode() {
-		t.Fatal("dark mode should be on")
-	}
+	// IQ-L11: GetDarkMode/SetDarkMode are deleted — the dark_mode
+	// seed row stays inert and no code reads it. (The old block that
+	// set dark mode on and read it back lived here.)
 }
 
 func TestSettingsZonesNagHammadiFree(t *testing.T) {

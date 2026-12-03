@@ -268,15 +268,24 @@ func validateProductInput(in ProductInput) error {
 		return errors.New("عدد أيام تنبيه الصلاحية لا يمكن أن يكون سالباً")
 	}
 	// Lane B (D2): image_url is optional; when set it must be an
-	// http(s) URL, at most 500 chars — an empty value stays empty,
-	// never a fallback image.
+	// http(s) URL or a site-relative path ("/..." — the bundled
+	// /static/img/... photos seeded in P2), at most 500 chars — an
+	// empty value stays empty, never a fallback image. The relative
+	// form mirrors ValidateHomeSlide; without it an admin re-saving
+	// a seeded product would fail validation on its own photo.
+	// IQ-L12: exactly ONE leading "/" — a value starting with "//"
+	// is a protocol-relative external URL, not a site path, and is
+	// refused even though it starts with "/".
 	if u := strings.TrimSpace(in.ImageURL); u != "" {
 		if len(u) > 500 {
 			return errors.New("رابط صورة المنتج طويل جداً")
 		}
-		parsed, err := url.Parse(u)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return errors.New("رابط صورة المنتج غير صحيح — استخدم رابط http أو https كاملاً")
+		if strings.HasPrefix(u, "//") {
+			return errors.New("رابط صورة المنتج غير صحيح — المسار يجب أن يبدأ بـ / واحدة")
+		} else if strings.HasPrefix(u, "/") {
+			// Site-relative path (bundled photo) — accepted as-is.
+		} else if parsed, err := url.Parse(u); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return errors.New("رابط صورة المنتج غير صحيح — استخدم رابط http أو https كاملاً أو مساراً يبدأ بـ /")
 		}
 	}
 	if in.IsWeighted {

@@ -26,9 +26,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"cashierpos-go/internal/auth"
 	"cashierpos-go/internal/money"
@@ -171,6 +174,91 @@ func (s *Store) ListStoreProducts(ctx context.Context) ([]*StoreProduct, error) 
 		out = append(out, sp)
 	}
 	return out, nil
+}
+
+// BestsellerProductIDs ranks products by NET units sold — units sold on
+// non-canceled invoices minus units returned on non-canceled invoices
+// (B-M3: returns on a canceled invoice do not subtract) — most-sold
+// first, capped at limit. Ties break by ProductID desc, so the order
+// is deterministic across calls (B-L3). It is the public home page's "الأكثر مبيعاً"
+// ranking (lane S1). Unlike TopProducts it takes no *auth.User: the
+// public storefront has none, and it returns only product IDs (a public
+// aggregate — no revenue, profit, customer or invoice data leaks). An
+// empty slice means no sales exist yet; the caller falls back to the
+// newest in-stock products.
+func (s *Store) BestsellerProductIDs(ctx context.Context, limit int) []int64 {
+	if limit <= 0 {
+		limit = 8
+	}
+	sold := map[int64]int64{}
+	rows, err := s.DB.QueryContext(ctx, `SELECT d.ProductID, COALESCE(SUM(d.Quantity),0)
+		FROM InvoiceDetails d JOIN Invoices i ON i.InvoiceID=d.InvoiceID
+		WHERE i.IsCanceled=0 GROUP BY d.ProductID`)
+	if err != nil {
+		return nil
+	}
+	for rows.Next() {
+		var pid, qty int64
+		if err := rows.Scan(&pid, &qty); err != nil {
+			rows.Close()
+			return nil
+		}
+		sold[pid] = qty
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil
+	}
+	if len(sold) == 0 {
+		return nil
+	}
+	// Fix round 1, B-M3: subtract only returns whose invoice is NOT
+	// canceled — join Returns to Invoices on IsCanceled=0, the same
+	// rule as the sold side above. CancelInvoice keeps the Returns
+	// rows, so summing ALL Returns over-subtracted: a return on an
+	// invoice later canceled still counted against the kept sales.
+	ret, err := s.DB.QueryContext(ctx, `SELECT r.ProductID, COALESCE(SUM(r.Quantity),0)
+		FROM Returns r JOIN Invoices i ON i.InvoiceID=r.InvoiceID
+		WHERE i.IsCanceled=0 GROUP BY r.ProductID`)
+	if err == nil {
+		for ret.Next() {
+			var pid, qty int64
+			if err := ret.Scan(&pid, &qty); err != nil {
+				break
+			}
+			if _, ok := sold[pid]; ok {
+				sold[pid] -= qty
+			}
+		}
+		ret.Close()
+	}
+	type ranked struct {
+		id  int64
+		net int64
+	}
+	rank := make([]ranked, 0, len(sold))
+	for pid, net := range sold {
+		if net > 0 {
+			rank = append(rank, ranked{pid, net})
+		}
+	}
+	// Fix round 1, B-L3: deterministic tie-break — net desc, then
+	// ProductID desc. Sorting by net only over a map-built slice
+	// flipped the order of tied products between calls.
+	sort.Slice(rank, func(i, j int) bool {
+		if rank[i].net != rank[j].net {
+			return rank[i].net > rank[j].net
+		}
+		return rank[i].id > rank[j].id
+	})
+	if len(rank) > limit {
+		rank = rank[:limit]
+	}
+	out := make([]int64, 0, len(rank))
+	for _, r := range rank {
+		out = append(out, r.id)
+	}
+	return out
 }
 
 // DisplayPriceForProduct returns the per-product display price for one
@@ -442,6 +530,15 @@ func (s *Store) CreatePublicOnlineOrder(ctx context.Context, in PublicOnlineOrde
 			return nil, errors.New("للدفع الإلكتروني أرفق صورة إيصال التحويل وأدخل مبلغ التحويل ورقم مرجع التحويل")
 		}
 	}
+	// R7-M1: a supplied EvidenceRef must not be an absolute path or
+	// contain ".." — no legitimate caller supplies one (the checkout
+	// handler stores the file and attaches it afterwards); an absolute
+	// or escaping ref planted here would become an os.Remove target
+	// on the next re-upload. Bare filenames and EvidenceDir-relative
+	// paths stay allowed.
+	if !validIntakeEvidenceRef(in.EvidenceRef) {
+		return nil, errors.New("مسار مرجع الإيصال غير مسموح — استخدم اسم ملف أو مساراً نسبياً داخل مجلد الإيصالات")
+	}
 	// Zone must be an active zone, read fresh — the stored canonical
 	// name and fee are used, never a client-supplied fee.
 	var zone *DeliveryZone
@@ -680,6 +777,70 @@ func (s *Store) EvidenceDir() string {
 	return filepath.Join(filepath.Dir(s.Path), "PrivateUploads", "store_evidence")
 }
 
+// evidenceRefInsideDir reports whether ref resolves to a file strictly
+// inside dir (R7-M1). Both paths are absolute-resolved first, so a
+// relative ref is judged exactly as os.Remove would resolve it —
+// against the process working directory. A ref equal to the dir itself
+// (rel ".") is NOT inside: it must name a file under the dir. Any
+// error resolves to false (never delete on doubt).
+func evidenceRefInsideDir(dir, ref string) bool {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	absRef, err := filepath.Abs(ref)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(absDir, absRef)
+	if err != nil {
+		return false
+	}
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// validIntakeEvidenceRef is the syntactic rule for an EvidenceRef
+// supplied at order intake (staff intake + public order creation,
+// R7-M1): "" is fine, a bare filename is fine, a relative path
+// without ".." is fine. An absolute path or any ".." element is
+// refused — no legitimate intake ref is ever one (intake stores no
+// file; real refs come from storeEvidenceFile under EvidenceDir), and
+// either shape could plant an os.Remove target for the next
+// re-upload. The semantic guard is evidenceRefInsideDir at delete
+// time; this is defense-in-depth at the plant site.
+func validIntakeEvidenceRef(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return true
+	}
+	if filepath.IsAbs(ref) {
+		return false
+	}
+	for _, part := range strings.Split(ref, string(filepath.Separator)) {
+		if part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// evidenceLock returns the mutex serialising AttachPaymentEvidence for
+// one order (R7-L1). The map is lazily initialised under evMu so a
+// Store built without Open (tests) is safe too.
+func (s *Store) evidenceLock(id int64) *sync.Mutex {
+	s.evMu.Lock()
+	defer s.evMu.Unlock()
+	if s.evLocks == nil {
+		s.evLocks = make(map[int64]*sync.Mutex)
+	}
+	mu, ok := s.evLocks[id]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.evLocks[id] = mu
+	}
+	return mu
+}
+
 // GetPublicOrder loads one order for the confirmation page and returns
 // it ONLY when the phone matches the stored CustomerPhone. The phone
 // is normalised first (D4), so a +20 lookup matches a stored canonical
@@ -735,7 +896,17 @@ func (s *Store) GetPublicOrderByToken(ctx context.Context, id int64, token strin
 // (EvidenceDir) and passes its path. Authorization: when the order
 // has a guest token the request must present it; pre-Lane-B orders
 // (no token) require the matching customer phone instead. A canceled
-// order never accepts evidence.
+// order never accepts evidence. Evidence is accepted only while the
+// order is still awaiting verification (PENDING first upload,
+// AWAITING_VERIFICATION corrected re-upload); a VERIFIED/PAID order
+// refuses (R5B-M1) so a verified order can never flip back. On a
+// successful corrected re-upload the previous receipt file is deleted
+// best-effort after the DB update commits (R6B-L1); a failed delete
+// is logged, never an error. The delete is confined to EvidenceDir()
+// (R7-M1): a stored ref resolving outside it is left alone, so a
+// planted absolute path can never become an os.Remove target. The
+// read + UPDATE + delete sequence is serialised per order (R7-L1)
+// so two concurrent re-uploads cannot orphan each other's receipt.
 func (s *Store) AttachPaymentEvidence(ctx context.Context, id int64, guestToken, phone, evidencePath string, amount money.Cents, reference string) (*OnlineOrder, error) {
 	evidencePath = strings.TrimSpace(evidencePath)
 	reference = strings.TrimSpace(reference)
@@ -748,6 +919,13 @@ func (s *Store) AttachPaymentEvidence(ctx context.Context, id int64, guestToken,
 	if reference == "" {
 		return nil, errors.New("رقم مرجع التحويل مطلوب")
 	}
+	// R7-L1: serialise the read + UPDATE + delete below per order, so
+	// two concurrent corrected re-uploads cannot interleave and orphan
+	// each other's receipt. The lock is taken after the cheap input
+	// validation and held until the function returns.
+	mu := s.evidenceLock(id)
+	mu.Lock()
+	defer mu.Unlock()
 	o, err := scanOnlineOrder(s.DB.QueryRowContext(ctx, `SELECT `+onlineOrderCols+`
 		FROM OnlineOrders WHERE OrderID=?`, id))
 	if err == sql.ErrNoRows {
@@ -758,6 +936,9 @@ func (s *Store) AttachPaymentEvidence(ctx context.Context, id int64, guestToken,
 	}
 	if o.Status == OrderCanceled {
 		return nil, errors.New("الطلب ملغى — لا يمكن إرفاق إيصال")
+	}
+	if o.PaymentStatus != PayPending && o.PaymentStatus != PayAwaitingVerification {
+		return nil, errors.New("تم التحقق من الدفع لهذا الطلب بالفعل — لا يمكن إرفاق إيصال جديد")
 	}
 	if o.GuestToken != "" {
 		if subtle.ConstantTimeCompare([]byte(o.GuestToken), []byte(strings.TrimSpace(guestToken))) != 1 {
@@ -773,10 +954,30 @@ func (s *Store) AttachPaymentEvidence(ctx context.Context, id int64, guestToken,
 		return nil, errors.New("هذا الطلب دفع عند الاستلام — لا يحتاج إيصال تحويل")
 	}
 	now := Now()
+	// R6B-L1: capture the previous evidence ref BEFORE the UPDATE
+	// overwrites it, so a successful corrected re-upload can delete
+	// the superseded receipt file afterwards.
+	prevRef := o.EvidenceRef
 	if _, err := s.DB.ExecContext(ctx, `UPDATE OnlineOrders SET
 		EvidenceRef=?,EvidenceAmount=?,EvidenceReference=?,PaymentStatus=?,UpdatedAt=?
 		WHERE OrderID=?`, evidencePath, int64(amount), reference, PayAwaitingVerification, now, id); err != nil {
 		return nil, err
+	}
+	// Best-effort cleanup of the superseded receipt, AFTER the DB
+	// update commits: a failed delete must never fail the upload or
+	// corrupt the order (the new ref is already recorded), so it is
+	// logged and swallowed. Empty prevRef = first upload, a no-op;
+	// prevRef == evidencePath can only happen on a re-attach of the
+	// same file, which must not delete the live ref. R7-M1: the delete
+	// is confined to EvidenceDir() — a stored ref resolving outside
+	// it (planted absolute path, legacy row, direct DB edit) is left
+	// alone and logged, never removed.
+	if prevRef != "" && prevRef != evidencePath {
+		if !evidenceRefInsideDir(s.EvidenceDir(), prevRef) {
+			log.Printf("AttachPaymentEvidence: superseded evidence ref %q for order %d is outside the evidence dir; left alone", prevRef, id)
+		} else if err := os.Remove(prevRef); err != nil && !os.IsNotExist(err) {
+			log.Printf("AttachPaymentEvidence: could not remove superseded evidence file %q for order %d: %v", prevRef, id, err)
+		}
 	}
 	o.EvidenceRef = evidencePath
 	o.EvidenceAmount = amount

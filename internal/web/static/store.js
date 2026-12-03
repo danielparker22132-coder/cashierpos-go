@@ -18,6 +18,13 @@
   };
 
   function byId(id) { return document.getElementById(id); }
+  // Lane M: reduced-motion users get no animation anywhere — the
+  // slider never auto-advances, reveal shows everything at once,
+  // and fly-to-cart skips the flight (the badge still updates).
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+  var quickViewReturnFocus = null;
   function loadCart() {
     try {
       var raw = localStorage.getItem(KEY);
@@ -98,6 +105,7 @@
       map[p.id] = {
         id: p.id, name: p.name, category: p.category || "", unit: p.unit || "قطعة",
         price: p.price, original: p.original, isOffer: !!p.is_offer,
+        offerName: p.offer_name || "",
         imageUrl: p.image_url || p.imageUrl || "",
         stock: (typeof p.available === "number") ? p.available : ((typeof p.stock === "number") ? p.stock : ((typeof p.stock_qty === "number") ? p.stock_qty : null)),
         description: p.description || "", barcode: p.barcode || "",
@@ -137,6 +145,7 @@
         price: parseInt(card.getAttribute("data-price-cents") || "0", 10),
         original: parseInt(card.getAttribute("data-original-cents") || "0", 10),
         isOffer: card.getAttribute("data-is-offer") === "true",
+        offerName: "",
         imageUrl: d.imageUrl || "", stock: stockVal,
         description: d.description || "", barcode: d.barcode || "",
         minQty: minVal
@@ -144,10 +153,13 @@
     });
     return map;
   }
+  // IQ-L8: the w= rewrite applies to Unsplash hosts ONLY (like Go's
+  // rewriteUnsplashWidth) — rewriting w= on any host could mangle a
+  // bundled /static URL or another provider's sizing param.
   function imageUrlFor(p, width) {
     if (!p || !p.imageUrl) { return ""; }
     var u = p.imageUrl;
-    if (width) { u = u.replace(/w=\d+/, "w=" + width); }
+    if (width && /^https?:\/\/images\.unsplash\.com\//.test(u)) { u = u.replace(/w=\d+/, "w=" + width); }
     return u;
   }
   function enhanceCards() {
@@ -170,15 +182,31 @@
     if (hero && !hero.querySelector("img")) {
       var heroSrc = "";
       var heroAlt = "صورة منتج من المتجر";
-      var ids = Object.keys(catalog);
+      // IQ-L8: iterate the catalog in SERVER order (the STORE_CATALOG
+      // array, ListStoreProducts order) — Object.keys(catalog) is
+      // ascending ProductID, which picks a different hero than Go's
+      // ORDER BY ProductName. NOTE: this mirror is dead in practice —
+      // SSR always renders an <img> when any product has an image —
+      // but if it ever runs, it must agree with heroImageURL.
       var firstWithImage = null;
-      ids.forEach(function (k) {
-        var p = catalog[k];
-        if (!p.imageUrl) { return; }
+      var firstPhoneImage = null;
+      var firstOfferImage = null;
+      var firstPhoneOfferImage = null;
+      (window.STORE_CATALOG || []).forEach(function (item) {
+        var p = catalog[item.id];
+        if (!p || !p.imageUrl) { return; }
         if (!firstWithImage) { firstWithImage = p; }
-        if (p.name && p.name.indexOf("جهينة") !== -1) { heroSrc = imageUrlFor(p, 1200); heroAlt = p.name; }
+        if (p.category === "موبايلات") {
+          if (!firstPhoneImage) { firstPhoneImage = p; }
+          if (p.isOffer && !firstPhoneOfferImage) { firstPhoneOfferImage = p; }
+        }
+        if (p.isOffer && !firstOfferImage) { firstOfferImage = p; }
       });
-      if (!heroSrc && firstWithImage) { heroSrc = imageUrlFor(firstWithImage, 1200); heroAlt = firstWithImage.name; }
+      // Lane M (superset of lane B's rule, mirrors heroImageURL in
+      // Go): موبايلات offer first, then any موبايلات, then any
+      // offer, then the first product with an image.
+      var heroPick = firstPhoneOfferImage || firstPhoneImage || firstOfferImage || firstWithImage;
+      if (heroPick) { heroSrc = imageUrlFor(heroPick, 1200); heroAlt = heroPick.name; }
       if (heroSrc) {
         hero.innerHTML = "";
         var himg = document.createElement("img");
@@ -274,6 +302,20 @@
   function flyToCart(sourceEl, imgUrl) {
     var target = byId("cart-open-btn");
     if (!target || !sourceEl) { return; }
+    var badge0 = byId("cart-badge");
+    // Lane M: reduced motion skips the flight entirely (the badge
+    // bump below still runs; its animation is killed by the
+    // prefers-reduced-motion CSS rule, so the count just updates).
+    // The 600ms flight below must stay in sync with the .store-fly
+    // transition (600ms) in store.css.
+    if (prefersReducedMotion()) {
+      if (badge0) {
+        badge0.classList.remove("bump");
+        void badge0.offsetWidth;
+        badge0.classList.add("bump");
+      }
+      return;
+    }
     var r = sourceEl.getBoundingClientRect();
     var t = target.getBoundingClientRect();
     var fly = document.createElement("div");
@@ -439,6 +481,8 @@
     var modal = byId("quick-view-modal");
     var body = byId("quick-view-body");
     if (!p || !modal || !body) { return; }
+    // Lane M: remember where focus was so closing returns to it.
+    quickViewReturnFocus = document.activeElement;
     var src = imageUrlFor(p, 600);
     var imgHtml = src ? '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(p.name) + '">' : "لا توجد صورة";
     var minQty = p.minQty || 1;
@@ -458,8 +502,11 @@
     var qvAddDisabled = (p.stock !== null && p.stock !== undefined && (p.stock <= 0 || (minQty > 1 && p.stock < minQty))) ? " disabled" : "";
     // E-L8: an offer shows the struck-through original price + the promo
     // badge, exactly like the home card (store-old-price / store-offer).
+    // IQ-L7: the badge shows the live offer NAME (from the catalog
+    // JSON), falling back to "عرض خاص" only when the name is empty —
+    // the same label the card/detail show for the same offer.
     var priceHtml = '<p>' + ((p.isOffer && p.original > p.price) ? '<span class="store-old-price num">' + fmtEGP(p.original) + '</span> ' : '') + '<span class="store-price num">' + fmtEGP(p.price) + '</span></p>' +
-      ((p.isOffer && p.original > p.price) ? '<p><span class="store-offer">عرض خاص</span></p>' : '');
+      ((p.isOffer && p.original > p.price) ? '<p><span class="store-offer">' + escapeHtml(p.offerName || "عرض خاص") + '</span></p>' : '');
     body.innerHTML =
       '<div class="store-detail-img">' + imgHtml + '</div>' +
       '<h3>' + escapeHtml(p.name) + '</h3>' +
@@ -476,6 +523,9 @@
       '<button type="button" class="store-btn store-btn-primary" data-add-to-cart="' + p.id + '" data-add-to-cart-qty="qv-qty"' + qvAddDisabled + '>أضف للسلة</button></div>';
     modal.hidden = false;
     document.body.style.overflow = "hidden";
+    // Lane M: move focus into the dialog (close button first).
+    var qvCloseBtn = byId("quick-view-close");
+    if (qvCloseBtn) { qvCloseBtn.focus(); }
     var qvQty = byId("qv-qty");
     var dec = byId("qv-dec");
     var inc = byId("qv-inc");
@@ -493,6 +543,11 @@
     var modal = byId("quick-view-modal");
     if (modal) { modal.hidden = true; }
     document.body.style.overflow = "";
+    // Lane M: return focus to whatever opened the dialog.
+    if (quickViewReturnFocus && document.contains(quickViewReturnFocus)) {
+      quickViewReturnFocus.focus();
+      quickViewReturnFocus = null;
+    }
   }
   var qvClose = byId("quick-view-close");
   if (qvClose) { qvClose.addEventListener("click", closeQuickView); }
@@ -516,6 +571,19 @@
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") { closeQuickView(); closeDrawer(); }
+    // Lane M: keep Tab inside the open quick-view dialog (focus trap).
+    if (ev.key === "Tab") {
+      var qvm = byId("quick-view-modal");
+      if (qvm && !qvm.hidden) {
+        var items = qvm.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])');
+        if (items.length > 0) {
+          var first = items[0];
+          var last = items[items.length - 1];
+          if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+          else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+        }
+      }
+    }
     // FB F-18: the quick-view image is focusable (tabindex=0,
     // role=button) — Enter/Space must activate it like a click.
     if (ev.key === "Enter" || ev.key === " ") {
@@ -818,11 +886,16 @@
       search: p.get("search") || "",
       category: p.get("category") || "",
       sort: p.get("sort") || "",
-      maxPrice: p.get("maxPrice") ? parseFloat(p.get("maxPrice")) : 200,
+      maxPrice: p.get("maxPrice") ? parseFloat(p.get("maxPrice")) : 100000,
       inStock: p.get("inStock") === "1"
     };
   }
-  function applyFilters(showSkeleton) {
+  // FX2-W R2-M2: applyFilters(true) shows the skeleton, hides the
+  // grid and defers the real filtering 120ms, so a scroll issued right
+  // after the call runs on a display:none grid (a no-op) and nothing
+  // re-scrolled afterwards. The optional afterApply callback runs at
+  // the end of doApply, once the grid is unhidden and filtered.
+  function applyFilters(showSkeleton, afterApply) {
     var grid = byId("store-grid");
     if (!grid) { return; }
     var doApply = function () {
@@ -882,6 +955,7 @@
       var skel = byId("store-skeletons");
       if (skel) { skel.hidden = true; }
       grid.hidden = false;
+      if (afterApply) { afterApply(); }
     };
     if (showSkeleton) {
       var skel2 = byId("store-skeletons");
@@ -954,9 +1028,12 @@
       if (byId("store-grid")) {
         ev.preventDefault();
         syncParamsToUrl();
-        applyFilters(true);
-        var grid = byId("store-grid");
-        if (grid) { grid.scrollIntoView(); }
+        // FX2-W R2-M2: scroll AFTER the deferred apply completes —
+        // scrolling here would hit the hidden grid (see applyFilters).
+        applyFilters(true, function () {
+          var grid = byId("store-grid");
+          if (grid) { grid.scrollIntoView(); }
+        });
       }
     });
   }
@@ -1235,6 +1312,131 @@
     }
     toast("يرجى إرفاق صورة إيصال التحويل لإتمام الطلب", true);
   }
+  // Lane M: hero slider. Slides are server-rendered; JS only
+  // advances them. Auto-advance every 6 s, paused on hover, on
+  // focus inside the slider, and while the tab is hidden; never
+  // auto-advances under prefers-reduced-motion (manual controls
+  // still work). Dots/arrows are native buttons; ArrowLeft moves to
+  // the next slide and ArrowRight to the previous (RTL visual
+  // direction). Without JS the controls stay hidden (CSS) and the
+  // first slide stays visible.
+  var HERO_SLIDE_MS = 6000;
+  function initHeroSlider() {
+    var slider = byId("hero-slider");
+    if (!slider) { return; }
+    var slides = Array.prototype.slice.call(slider.querySelectorAll("[data-hero-slide]"));
+    if (slides.length <= 1) { return; }
+    var dots = Array.prototype.slice.call(slider.querySelectorAll("[data-hero-dot]"));
+    var prevBtn = slider.querySelector("[data-hero-prev]");
+    var nextBtn = slider.querySelector("[data-hero-next]");
+    var current = 0;
+    var timer = null;
+    var paused = false;
+    slider.classList.add("js-on");
+    dots.forEach(function (d, i) { d.setAttribute("aria-label", "الشريحة " + (i + 1)); });
+    slides.forEach(function (s, i) { s.setAttribute("aria-label", "شريحة " + (i + 1) + " من " + slides.length); });
+    function show(n) {
+      current = ((n % slides.length) + slides.length) % slides.length;
+      slides.forEach(function (s, i) { s.classList.toggle("is-active", i === current); });
+      dots.forEach(function (d, i) {
+        d.classList.toggle("is-active", i === current);
+        if (i === current) { d.setAttribute("aria-current", "true"); } else { d.removeAttribute("aria-current"); }
+      });
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function start() {
+      if (prefersReducedMotion() || paused || document.hidden) { return; }
+      stop();
+      timer = setInterval(function () { show(current + 1); }, HERO_SLIDE_MS);
+    }
+    function go(n) { show(n); start(); }
+    if (prevBtn) { prevBtn.addEventListener("click", function () { go(current - 1); }); }
+    if (nextBtn) { nextBtn.addEventListener("click", function () { go(current + 1); }); }
+    dots.forEach(function (d, i) { d.addEventListener("click", function () { go(i); }); });
+    slider.addEventListener("mouseenter", function () { paused = true; stop(); });
+    slider.addEventListener("mouseleave", function () { paused = false; start(); });
+    slider.addEventListener("focusin", function () { paused = true; stop(); });
+    slider.addEventListener("focusout", function () { paused = false; start(); });
+    slider.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowLeft") { ev.preventDefault(); go(current + 1); }
+      if (ev.key === "ArrowRight") { ev.preventDefault(); go(current - 1); }
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) { stop(); } else { start(); }
+    });
+    start();
+  }
+  // Lane M: scroll-reveal on product cards. The hidden start state
+  // is applied only by adding .store-reveal-on to the grid, so cards
+  // render normally with JS off. IntersectionObserver reveals each
+  // card as it enters the viewport, staggered 60ms per column;
+  // reduced motion (or no IntersectionObserver) reveals all at once.
+  function initScrollReveal() {
+    var grid = byId("store-grid");
+    if (!grid) { return; }
+    var cards = Array.prototype.slice.call(grid.querySelectorAll(".store-card"));
+    if (cards.length === 0) { return; }
+    grid.classList.add("store-reveal-on");
+    if (prefersReducedMotion() || !("IntersectionObserver" in window)) {
+      cards.forEach(function (c) { c.classList.add("is-visible"); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) { return; }
+        var el = entry.target;
+        io.unobserve(el);
+        el.classList.add("is-visible");
+        setTimeout(function () { el.style.transitionDelay = ""; }, 500);
+      });
+    }, { threshold: 0.1 });
+    cards.forEach(function (card, i) {
+      card.style.transitionDelay = ((i % 4) * 60) + "ms";
+      io.observe(card);
+    });
+  }
+  // Lane M: flat shadow on the (already sticky) header once scrolled.
+  function initStickyHeader() {
+    var header = document.querySelector(".store-header");
+    if (!header) { return; }
+    var ticking = false;
+    function update() {
+      ticking = false;
+      header.classList.toggle("is-scrolled", window.scrollY > 8);
+    }
+    window.addEventListener("scroll", function () {
+      if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    }, { passive: true });
+    update();
+  }
+  // Lane M: keep the active category chip visible inside the
+  // horizontally scrolling chips row (server links unchanged:
+  // /?category=… — the server filter still does the filtering).
+  // FX-W A-H1: NEVER scroll the page here. The old call scrolled the
+  // whole document on every home load (the chips row sits near the page
+  // bottom, so the hero was off-screen on arrival: scrollY 6005
+  // @1600 / 9475 @360). Scroll the chips CONTAINER horizontally
+  // only, and only when the active chip is not fully visible in it.
+  // FX2-W R2-M1: the sign must NOT flip in RTL. Rect math is
+  // viewport-based, and in Chrome RTL scrollLeft is 0 at the start
+  // (rightmost) position and goes NEGATIVE as content scrolls, so
+  // adding the viewport-relative dx moves the chip into view in both
+  // directions. The old `rtl ? -dx : dx` inverted it: on
+  // /?category=موبايلات @360 the active chip sat at left=-293..-211
+  // (off-screen, scrollLeft clamped to 1), while `scrollLeft += dx`
+  // lands it at 11–93, fully visible (R2-A empirical proof).
+  function initChips() {
+    var chips = byId("store-chips");
+    if (!chips) { return; }
+    var active = chips.querySelector("a.active");
+    if (!active) { return; }
+    var cr = chips.getBoundingClientRect();
+    var ar = active.getBoundingClientRect();
+    if (ar.left < cr.left || ar.right > cr.right) {
+      var dx = (ar.left + ar.width / 2) - (cr.left + cr.width / 2);
+      chips.scrollLeft += dx;
+    }
+  }
   // FB F-22: a failure during initialisation must surface the error
   // panel (with its working retry) instead of leaving a half-dead page.
   try {
@@ -1245,6 +1447,10 @@
     renderDrawer();
     renderCheckoutSummary();
     applyFilters(false);
+    initHeroSlider();
+    initScrollReveal();
+    initStickyHeader();
+    initChips();
   } catch (e) {
     showStoreError();
   }

@@ -93,23 +93,25 @@ func TestM8_SeedDemo_ExactRows(t *testing.T) {
 	}
 
 	// Exact products: barcodes verbatim, names verbatim, prices in
-	// cents (Python EGP x100), quantities in milliunits (units x1000).
+	// cents (EGP x100), quantities in milliunits (units x1000).
+	// Elprof: demo rows are phones/accessories; the seeded phone
+	// catalog (len(seedCatalogProducts)) is present alongside them.
 	want := []struct {
 		barcode              string
 		name                 string
 		buy, retail, ws, blk money.Cents
 		qty, minQty          money.Qty
 	}{
-		{"6220000000016", "سكر 1 كجم (تجريبي)", 2000, 2500, 2300, 2200, 50000, 5000},
-		{"6220000000023", "أرز 1 كجم (تجريبي)", 2800, 3500, 3200, 3000, 40000, 5000},
-		{"6220000000030", "زيت 1 لتر (تجريبي)", 6000, 7500, 7000, 6800, 30000, 5000},
+		{"6220000000016", "iPhone 13 (تجريبي)", 2800000, 3200000, 3050000, 2950000, 15000, 3000},
+		{"6220000000023", "سماعة بلوتوث Anker (تجريبي)", 120000, 160000, 140000, 130000, 30000, 5000},
+		{"6220000000030", "شاحن سريع 25W (تجريبي)", 35000, 50000, 42000, 38000, 50000, 10000},
 	}
 	prods, err := s.ListProducts(ctx, admin, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prods) != 3 {
-		t.Fatalf("ListProducts = %d rows, want 3", len(prods))
+	if len(prods) != len(seedCatalogProducts)+3 {
+		t.Fatalf("ListProducts = %d rows, want %d (seeded catalog + 3 demo)", len(prods), len(seedCatalogProducts)+3)
 	}
 	byBarcode := map[string]*Product{}
 	for _, p := range prods {
@@ -202,8 +204,11 @@ func TestM8_SeedDemo_Idempotent(t *testing.T) {
 	}
 }
 
-// The real catalog starts EMPTY without seeding (Python db.py:887-888).
-func TestM8_SeedDemo_RealCatalogStartsEmpty(t *testing.T) {
+// The fresh catalog is the seeded Elprof phone shop (Elprof Store
+// conversion): seed() auto-seeds the phone catalog, never demo rows.
+// The old Python "real catalog starts EMPTY" (db.py:887-888) no longer
+// holds — a fresh DB opens as a phone shop.
+func TestM8_SeedDemo_FreshCatalogIsPhoneShop(t *testing.T) {
 	s, err := OpenTest()
 	if err != nil {
 		t.Fatal(err)
@@ -211,17 +216,20 @@ func TestM8_SeedDemo_RealCatalogStartsEmpty(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	admin := testUser(t, s, "m8admin", "admin")
-	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != 0 {
-		t.Fatalf("fresh DB has %d products, want 0 (no auto-seed)", n)
+	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != len(seedCatalogProducts) {
+		t.Fatalf("fresh DB has %d products, want %d (seeded phone catalog)", n, len(seedCatalogProducts))
 	}
 	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products WHERE IsDemo=1`); n != 0 {
 		t.Fatalf("fresh DB has %d demo products, want 0", n)
 	}
+	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products WHERE Category='موبايلات'`); n == 0 {
+		t.Fatal("fresh DB has no موبايلات category rows — catalog is not a phone shop")
+	}
 	if _, err := s.SeedDemo(ctx, admin); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != 3 {
-		t.Fatalf("after seed: %d products, want 3", n)
+	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != len(seedCatalogProducts)+3 {
+		t.Fatalf("after seed: %d products, want %d (catalog + 3 demo)", n, len(seedCatalogProducts)+3)
 	}
 }
 
@@ -302,8 +310,8 @@ func TestM8_ClearDemo_OnlyDemoRows(t *testing.T) {
 	if _, err := s.SeedDemo(ctx, admin); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != 4 {
-		t.Fatalf("before clear: %d products, want 4 (1 real + 3 demo)", n)
+	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != len(seedCatalogProducts)+4 {
+		t.Fatalf("before clear: %d products, want %d (catalog + 1 real + 3 demo)", n, len(seedCatalogProducts)+4)
 	}
 
 	c, err := s.ClearDemo(ctx, admin, DemoClearConfirmation)

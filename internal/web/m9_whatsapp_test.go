@@ -47,7 +47,7 @@ func TestM9PrintLaterPayments(t *testing.T) {
 	if !strings.Contains(body, fmt.Sprintf(`"number":%d`, invNum)) {
 		t.Fatalf("receipt-data JSON missing invoice number %d", invNum)
 	}
-	if !strings.Contains(body, `"store":"هايبر الأمانة"`) {
+	if !strings.Contains(body, `"store":"Elprof Store"`) {
 		t.Fatal("receipt-data JSON missing the seeded store name")
 	}
 	if !strings.Contains(body, fmt.Sprintf("/sales/%d/whatsapp", invID)) {

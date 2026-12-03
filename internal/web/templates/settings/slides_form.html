@@ -1,0 +1,15 @@
+{{template "chrome-top" .}}
+
+<h1>{{if .Data.IsNew}}شريحة جديدة{{else}}تعديل شريحة{{end}}</h1>
+<form method="post" class="form">
+<label>العنوان <input name="title" value="{{.Data.Slide.Title}}" required></label>
+<label>العنوان الفرعي <input name="subtitle" value="{{.Data.Slide.Subtitle}}"></label>
+<label>رابط الصورة (اختياري — اتركه فارغاً لعرض اسم المتجر) <input name="image_url" value="{{.Data.Slide.ImageURL}}" dir="ltr" placeholder="https://..."></label>
+<label>رابط الشريحة (اختياري — اتركه فارغاً بلا زر) <input name="link_url" value="{{.Data.Slide.LinkURL}}" dir="ltr" placeholder="/?category=موبايلات"></label>
+<label>الترتيب <input type="number" name="sort_order" value="{{.Data.Slide.SortOrder}}"></label>
+<label><input type="checkbox" name="is_active" value="1"{{if .Data.Slide.IsActive}} checked{{end}}> مفعّلة (تظهر في المتجر)</label>
+<button type="submit" class="btn-primary">{{if .Data.IsNew}}إضافة الشريحة{{else}}حفظ التعديلات{{end}}</button>
+</form>
+<p><a href="/settings/slides">عودة إلى الشرائح</a></p>
+
+{{template "chrome-bottom" .}}

@@ -66,6 +66,22 @@ func storefrontSeed(t *testing.T, e *e2eEnv) map[string]int64 {
 	return ids
 }
 
+// clearSeedPhotos removes the P2-seeded bundled photo URLs
+// ("/static/img/...") from every product. P2 seeds real photos into
+// every fresh DB, so a test that pins hero/fallback behaviour against
+// a controlled catalog must clear the seed photos it does not own
+// before setting its own fixture images. Only the bundled /static/img/
+// URLs are cleared — a fixture Unsplash URL is never touched.
+// (IQ P2+P3 gates: without this, HeroSlider, HeroPrefersPhones,
+// HeroAndImage and FixE2EFA_Storefront all see the seeded Oppo photo
+// as the hero instead of their fixture.)
+func clearSeedPhotos(t *testing.T, e *e2eEnv) {
+	t.Helper()
+	if _, err := e.store.DB.Exec(`UPDATE Products SET ImageURL='' WHERE ImageURL LIKE '/static/img/%'`); err != nil {
+		t.Fatalf("clear seed photos: %v", err)
+	}
+}
+
 // storefrontOffer inserts one live offer (NULL start/end = always live)
 // targeted at one product. Returns the offer id.
 func storefrontOffer(t *testing.T, e *e2eEnv, name, typ, value string, productID int64) int64 {

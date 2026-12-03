@@ -14,15 +14,20 @@ set and a shared name would make every page render the same body. */}}
    N", hidden at 0, click opens the Audit screen (/audit). */}}
 {{define "bells"}}{{if eq .Variant "nav"}}<a href="/notifications"{{if eq .Page.ActiveNav "notifications"}} class="active"{{end}}>{{template "icon-bell"}} التنبيهات{{if gt .Page.UnreadNotif 0}} <span class="count num">{{.Page.UnreadNotif}}</span>{{end}}</a>{{else}}{{if can .Page.User "view_audit"}}{{if gt .Page.UnreadAudit 0}}<a class="bell-link" href="/audit" title="تنبيهات تدقيق غير مقروءة">{{template "icon-shield"}} تنبيه جديد: <span class="count num">{{.Page.UnreadAudit}}</span></a>{{end}}{{end}}{{if gt .Page.UnreadNotif 0}}<a class="bell-link" href="/notifications" title="تنبيهات غير مقروءة">{{template "icon-bell"}} التنبيهات <span class="count num">{{.Page.UnreadNotif}}</span></a>{{end}}{{end}}{{end}}
 {{define "chrome-top"}}<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+{{/* IQ1: LIGHT ONLY — data-theme is a static "light"; no toggle, no
+   saved-theme override. */}}
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — {{.StoreName}}</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body{{if .DarkMode}} class="dark"{{end}}>
+<body>
 <header class="topbar">
   <div class="brand">{{if eq .StoreName "كاشير بلس"}}كاشير بلس{{else}}{{.StoreName}} — كاشير بلس{{end}}</div>
   {{if .User}}<div class="userbox">

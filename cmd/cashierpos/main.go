@@ -49,7 +49,6 @@ func main() {
 		log.Fatalf("web init: %v", err)
 	}
 	log.Printf("CashierPOS Go listening on http://localhost%s (db=%s)", *addr, *dbPath)
-	log.Printf("first-run admin: admin / admin123 (must change password on first login)")
 	if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 		log.Fatalf("serve: %v", err)
 	}

@@ -134,7 +134,7 @@ func TestStorefrontLaneB_HomeParams(t *testing.T) {
 	if !strings.Contains(body, "شاي") || strings.Contains(body, "سكر") {
 		t.Fatalf("maxPrice=10 body wrong: %q", truncate(body, 400))
 	}
-	// maxPrice default (200): both; count line shows the filtered count.
+	// maxPrice default (100000): both; count line shows the filtered count.
 	_, body = e.get(anon, "/")
 	if !strings.Contains(body, "2") || !strings.Contains(body, "منتج متاح") {
 		t.Fatalf("default home lacks count line: %q", truncate(body, 400))
@@ -144,7 +144,7 @@ func TestStorefrontLaneB_HomeParams(t *testing.T) {
 	if !strings.Contains(body, "شاي") || !strings.Contains(body, "سكر") {
 		t.Fatalf("inStock=1 body wrong: %q", truncate(body, 400))
 	}
-	// Unknown sort / bad maxPrice fall back to defaults, still 200.
+	// Unknown sort / bad maxPrice fall back to defaults, still 100000.
 	code, _ := e.get(anon, "/?sort=bogus&maxPrice=abc")
 	if code != http.StatusOK {
 		t.Fatalf("bad params: want 200, got %d", code)
@@ -153,21 +153,30 @@ func TestStorefrontLaneB_HomeParams(t *testing.T) {
 
 func TestStorefrontLaneB_HeroAndImage(t *testing.T) {
 	e := newEnv(t, false)
+	// Lane S2 seeds 3 active admin slides on a fresh DB; this test
+	// pins the lane M fallback hero, which only renders with none
+	// active — clear them first.
+	if _, err := e.store.DB.Exec(`DELETE FROM HomeSlides`); err != nil {
+		t.Fatalf("clear slides: %v", err)
+	}
 	ids := storefrontSeed(t, e)
+	clearSeedPhotos(t, e)
 	anon := newClient(t, true)
-	// Sugar is the Juhayna product here and carries an Unsplash photo.
-	if _, err := e.store.DB.Exec(`UPDATE Products SET ProductName='عصير جهينة 1 لتر',
-		ImageURL='https://images.unsplash.com/photo-1613478223719-2ab802602423?auto=format&fit=crop&w=500&q=80'
+	// Elprof: the hero product is a phone — the iPhone fixture carries
+	// an Unsplash photo (fixture URL; the test asserts the string, it
+	// never loads the image).
+	if _, err := e.store.DB.Exec(`UPDATE Products SET ProductName='iPhone 15 Pro', Category='موبايلات',
+		ImageURL='https://images.unsplash.com/photo-1592750475338-74b7b21085ab?auto=format&fit=crop&w=500&q=80'
 		WHERE ProductID=?`, ids["sugar"]); err != nil {
 		t.Fatalf("set image: %v", err)
 	}
 	_, body := e.get(anon, "/")
-	// Hero: the Juhayna photo rewritten to w=1200 (HTML-escaped &amp;).
+	// Hero: the iPhone photo rewritten to w=1200 (HTML-escaped &amp;).
 	if !strings.Contains(body, "w=1200") {
 		t.Fatalf("home lacks hero w=1200: %q", truncate(body, 600))
 	}
-	// Card image present for sugar; honest tile for tea (no image).
-	if !strings.Contains(body, "photo-1613478223719") {
+	// Card image present for the iPhone; honest tile for tea (no image).
+	if !strings.Contains(body, "photo-1592750475338-74b7b21085ab") {
 		t.Fatalf("home lacks the product image URL: %q", truncate(body, 600))
 	}
 	if !strings.Contains(body, "لا توجد صورة") {
@@ -184,7 +193,7 @@ func TestStorefrontLaneB_HeroAndImage(t *testing.T) {
 	}
 	// Product detail page shows the image + stock line too.
 	code, detail := e.get(anon, "/store/product/"+strconv.FormatInt(ids["sugar"], 10))
-	if code != http.StatusOK || !strings.Contains(detail, "photo-1613478223719") {
+	if code != http.StatusOK || !strings.Contains(detail, "photo-1592750475338-74b7b21085ab") {
 		t.Fatalf("detail: want 200 + image, got %d body=%q", code, truncate(detail, 300))
 	}
 }

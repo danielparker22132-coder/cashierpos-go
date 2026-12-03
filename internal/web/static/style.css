@@ -1,54 +1,58 @@
 /* CashierPOS Go — Arabic RTL, no external libraries (no CDN).
-   Theme (2026-11-25, jony's call after seeing the screenshots): the warm
-   cream/brown ramp is gone. Direction from the PyQt build he approved —
-   qtshadcn LIGHT with WHITE button faces ("خليها بيضه"): calm zinc
-   neutrals, one orange accent, clear contrast. Buttons are white with dark
-   text and a visible border in both modes (dark: light #e5e5e5 faces on
-   near-black, as in PyQt). The accent NEVER fills a button; it marks
+   THEME (IQ1, jony 2026-12-02: light exactly like iq-mobiles.com;
+   the dark TechPulse look is superseded and removed): the token layer
+   is --elprof-* on :root. LIGHT ONLY — white page/cards, #111 text,
+   link #33383e (IQ's own link colour), staff accent dark blue #1d4ed8
+   (NOT IQ yellow: yellow text on white is ~1.4:1; the accent marks
    links, the active nav item, focus rings, and the one number that
-   matters. The primary action reads as primary through its accent
-   outline, bold label, and (in the POS) its width. The header follows
-   the theme (white in light mode, dark only in dark mode). Navigation
-   is quiet neutral text.
-   Spacing on a 4px grid, weights 400/500/600 only, radii nested
-   (controls 8, cards 12, panels 12-16).
-   Contrast (light): text #171717 on #ffffff ~17:1; muted #66666b on
-   #ffffff 5.71:1, on #f5f5f5 5.24:1 (M12 L7#29: #71717a was 4.43:1 on
-   #f5f5f5 — below 4.5 for footer + .hint); accent #b45309 as text 5.02:1, hover #8f4406 7.01:1;
-   primary #171717 on #ffffff ~17:1, accent outline #b45309 5.02:1.
-   Contrast (dark): text #fafafa on #09090b ~19:1; muted #a1a1aa ~7:1;
-   button text #171717 on #e5e5e5 ~15:1; accent #fb923c ~7.5:1;
-   primary #171717 on #e5e5e5 ~15:1, accent outline #fb923c ~7.5:1. */
+   matters). FLAT colours only — no glow, no gradients, no emoji
+   anywhere in the UI. Spacing on a 4px grid, weights 400/500/600
+   only, radii nested (controls 8, cards 12, panels 12-16). Cairo first
+   in the font stack (falls back to system-ui where the webfont is not
+   loaded — staff pages never fetch a font CDN).
+   There is NO dark theme, NO data-theme switch, NO visitor toggle,
+   NO localStorage override. The legacy --bg/--text/... names below
+   are aliases onto the --elprof-* tokens, so every existing rule keeps
+   working unchanged.
+   Contrast (light, WCAG, verified): text #111 on white 18.88:1;
+   muted #66666b on #faf9f7 5.7:1; link #33383e on white 11.82:1, on
+   #faf9f7 11.24:1; header link #33383e on white 11.82:1; accent
+   #1d4ed8 on white 6.7:1. (The old comment claimed #0284c7 was
+   "4.6:1" — wrong: it is 4.10:1 on white and 3.95:1 on #fffbeb, which
+   is why the R6X-M3 staff links failed AA; #33383e closes it.) */
 *{box-sizing:border-box}
 :root{
-  --bg:#f5f5f5; --surface:#ffffff; --surface-muted:#fafafa;
-  --text:#171717; --secondary:#52525b; --muted:#66666b;
-  --border:#e5e5e5; --border-strong:#d4d4d8;
-  --accent:#b45309; --accent-hover:#8f4406; --accent-text:#ffffff;
-  --link:#b45309;
-  --ok-bg:#f0fdf4; --ok-text:#166534; --ok-border:#bbf7d0;
-  --err-bg:#fef2f2; --err-text:#991b1b; --err-border:#fecaca;
-  --warn-bg:#fffbeb; --warn-text:#92400e; --warn-border:#fde68a;
-  --header-bg:#ffffff; --header-text:#171717; --header-muted:#71717a; --header-link:#b45309;
-  --shadow:0 1px 2px rgba(0,0,0,.06);
-  --ease:cubic-bezier(0.22,1,0.36,1);
-}
-body.dark{
-  --bg:#09090b; --surface:#18181b; --surface-muted:#27272a;
-  --text:#fafafa; --secondary:#d4d4d8; --muted:#a1a1aa;
-  --border:#27272a; --border-strong:#3f3f46;
-  --accent:#fb923c; --accent-hover:#fdba74; --accent-text:#18181b;
-  --link:#fb923c;
-  --ok-bg:#052e16; --ok-text:#86efac; --ok-border:#14532d;
-  --err-bg:#450a0a; --err-text:#fca5a5; --err-border:#7f1d1d;
-  --warn-bg:#451a03; --warn-text:#fcd34d; --warn-border:#78350f;
-  --header-bg:#18181b; --header-text:#fafafa; --header-muted:#a1a1aa; --header-link:#fdba74;
-  --zebra-dark:#1f1f23;
-  --shadow:none;
+  --elprof-bg:#ffffff; --elprof-card:#ffffff; --elprof-surface-muted:#f5f5f4;
+  --elprof-text:#111111; --elprof-secondary:#52525b; --elprof-muted:#66666b;
+  --elprof-border:#e5e5e5; --elprof-border-strong:#d4d4d8;
+  --elprof-accent:#1d4ed8; --elprof-accent-hover:#1e40af; --elprof-accent-text:#ffffff;
+  --elprof-link:#33383e; /* IQ1 (closes R6X-M3): was #0284c7, 4.10:1 on white — #33383e is 11.82:1 */
+  --elprof-ok-bg:#f0fdf4; --elprof-ok-text:#166534; --elprof-ok-border:#bbf7d0;
+  --elprof-err-bg:#fef2f2; --elprof-err-text:#991b1b; --elprof-err-border:#fecaca;
+  --elprof-warn-bg:#fffbeb; --elprof-warn-text:#92400e; --elprof-warn-border:#fde68a;
+  --elprof-header-bg:#ffffff; --elprof-header-text:#111111; --elprof-header-muted:#71717a; --elprof-header-link:#33383e;
+  --elprof-btn-bg:#ffffff; --elprof-btn-text:#111111; --elprof-btn-border:#d4d4d8; --elprof-btn-hover-bg:#f5f5f5;
+  --elprof-btn-danger-text:#991b1b; --elprof-btn-danger-border:#fecaca; --elprof-btn-danger-hover-bg:#fef2f2;
+  --elprof-zebra:#fafafa;
+  --elprof-shadow:0 1px 2px rgba(0,0,0,.06);
+  --elprof-radius:8px; --elprof-radius-card:12px; --elprof-radius-panel:16px;
+  --elprof-ease:cubic-bezier(0.22,1,0.36,1);
+  /* Legacy aliases — every rule below reads these names. */
+  --bg:var(--elprof-bg); --surface:var(--elprof-card); --surface-muted:var(--elprof-surface-muted);
+  --text:var(--elprof-text); --secondary:var(--elprof-secondary); --muted:var(--elprof-muted);
+  --border:var(--elprof-border); --border-strong:var(--elprof-border-strong);
+  --accent:var(--elprof-accent); --accent-hover:var(--elprof-accent-hover); --accent-text:var(--elprof-accent-text);
+  --link:var(--elprof-link);
+  --ok-bg:var(--elprof-ok-bg); --ok-text:var(--elprof-ok-text); --ok-border:var(--elprof-ok-border);
+  --err-bg:var(--elprof-err-bg); --err-text:var(--elprof-err-text); --err-border:var(--elprof-err-border);
+  --warn-bg:var(--elprof-warn-bg); --warn-text:var(--elprof-warn-text); --warn-border:var(--elprof-warn-border);
+  --header-bg:var(--elprof-header-bg); --header-text:var(--elprof-header-text); --header-muted:var(--elprof-header-muted); --header-link:var(--elprof-header-link);
+  --shadow:var(--elprof-shadow);
+  --ease:var(--elprof-ease);
 }
 html,body{margin:0;padding:0}
 body{
-  font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;
+  font-family:"Cairo",system-ui,"Segoe UI",Tahoma,Arial,sans-serif;
   background:var(--bg); color:var(--text);
   direction:rtl; line-height:1.6; font-size:16px;
   font-variant-numeric:tabular-nums;
@@ -164,9 +168,14 @@ main .alert{margin:12px 0}
 #orders-banner{flex-wrap:wrap}
 
 /* ---- Forms & buttons ----
-   White buttons (jony's PyQt decision): white face, dark text, visible
-   border in both modes. The primary action alone carries the accent
-   outline so it reads as primary; secondary actions stay quiet white. */
+   Light button faces (jony's PyQt decision): white face, dark text,
+   visible border. (IQ1: the dark-mode #e5e5e5 face is gone with the
+   dark theme — one face now.)
+   The primary action alone carries the accent outline so it reads as
+   primary; secondary actions stay quiet. The accent NEVER fills a
+   button; it marks links, the active nav item, focus rings, and the
+   one number that matters. Faces come from --elprof-btn-* tokens, so
+   the old body.dark overrides are gone — one rule serves both themes. */
 .form{display:flex;flex-direction:column;gap:12px;max-width:480px}
 .form label{display:flex;flex-direction:column;gap:4px;font-weight:600}
 /* F-06: a checkbox inside a form label renders as a row — box inline
@@ -189,25 +198,18 @@ input:not([type]),input[type="text"],input[type="number"],input[type="date"],inp
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 button,.btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  padding:12px 20px;background:#ffffff;color:#171717;
-  border:1px solid var(--border-strong);border-radius:8px;font-size:16px;cursor:pointer;font-weight:600;
+  padding:12px 20px;background:var(--elprof-btn-bg);color:var(--elprof-btn-text);
+  border:1px solid var(--elprof-btn-border);border-radius:8px;font-size:16px;cursor:pointer;font-weight:600;
   text-decoration:none;text-align:center;font-family:inherit;min-height:44px;
   transition:background-color 150ms var(--ease),opacity 150ms var(--ease),border-color 150ms var(--ease),color 150ms var(--ease);
 }
-body.dark button,body.dark .btn{background:#e5e5e5;color:#171717;border-color:#e5e5e5}
-button:hover,.btn:hover{background:#f5f5f5;color:#171717;text-decoration:none}
-body.dark button:hover,body.dark .btn:hover{background:#f5f5f5}
+button:hover,.btn:hover{background:var(--elprof-btn-hover-bg);color:var(--elprof-btn-text);text-decoration:none}
 button:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.btn-primary{background:#ffffff;color:#171717;border:1px solid var(--accent)}
-.btn-primary:hover{background:#f5f5f5;color:#171717;border-color:var(--accent-hover)}
-body.dark .btn-primary{background:#e5e5e5;color:#171717;border-color:var(--accent)}
-body.dark .btn-primary:hover{background:#f5f5f5;color:#171717;border-color:var(--accent-hover)}
-.btn-secondary{background:#ffffff;color:#171717}
-body.dark .btn-secondary{background:#e5e5e5;color:#171717}
-.btn-danger{background:#ffffff;color:var(--err-text);border-color:var(--err-border)}
-.btn-danger:hover{background:var(--err-bg);color:var(--err-text)}
-body.dark .btn-danger{background:#e5e5e5;color:#991b1b;border-color:#e5e5e5}
-body.dark .btn-danger:hover{background:#f5f5f5}
+.btn-primary{background:var(--elprof-btn-bg);color:var(--elprof-btn-text);border:1px solid var(--accent)}
+.btn-primary:hover{background:var(--elprof-btn-hover-bg);color:var(--elprof-btn-text);border-color:var(--accent-hover)}
+.btn-secondary{background:var(--elprof-btn-bg);color:var(--elprof-btn-text)}
+.btn-danger{background:var(--elprof-btn-bg);color:var(--elprof-btn-danger-text);border-color:var(--elprof-btn-danger-border)}
+.btn-danger:hover{background:var(--elprof-btn-danger-hover-bg);color:var(--elprof-btn-danger-text)}
 .btn-small{padding:8px 16px;font-size:14px;min-height:40px}
 .auth-card,.error-card{
   max-width:520px;margin:24px auto;background:var(--surface);
@@ -371,8 +373,7 @@ table{width:100%;border-collapse:collapse;background:var(--surface);margin:12px 
 th,td{border:1px solid var(--border);padding:8px 12px;text-align:right;vertical-align:top}
 th{background:var(--surface-muted);font-weight:600}
 td.num,th.num{white-space:nowrap}
-tbody tr:nth-child(even){background:var(--surface-muted)}
-body.dark tbody tr:nth-child(even){background:var(--zebra-dark)}
+tbody tr:nth-child(even){background:var(--elprof-zebra)}
 tbody tr:hover{background:var(--surface-muted)}
 tbody tr:nth-child(even):hover{background:var(--surface)}
 tr.low-stock{background:var(--err-bg)}

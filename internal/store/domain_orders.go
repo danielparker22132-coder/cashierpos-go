@@ -193,12 +193,33 @@ func (s *Store) CreateOnlineOrder(ctx context.Context, user *auth.User, in Onlin
 	if !orderStatuses[status] {
 		return nil, errors.New("حالة الطلب غير صحيحة")
 	}
+	// R5B-L1: staff intake creates CREATED orders only — an order must
+	// not be born past the fulfilment/payment gates (DELIVERED,
+	// COMPLETED, ...). Payment is never VERIFIED/PAID at intake;
+	// verification happens via ResolveOrderEvidence. AWAITING_VERIFICATION
+	// intake stays allowed (FX3-S staff-intake path).
+	if status != OrderCreated {
+		return nil, errors.New("إنشاء الطلب يبدأ من حالة «تم الإنشاء» فقط")
+	}
 	pay := strings.ToUpper(strings.TrimSpace(in.PaymentStatus))
 	if pay == "" {
 		pay = PayPending
 	}
 	if !orderPayStatuses[pay] {
 		return nil, errors.New("حالة الدفع غير صحيحة")
+	}
+	if pay == PayVerified || pay == PayPaid {
+		return nil, errors.New("لا يمكن إنشاء طلب بحالة دفع موثّقة — التحقق من الدفع يتم بعد إرفاق الإيصال")
+	}
+	// R7-M1: a supplied EvidenceRef must not be an absolute path or
+	// contain ".." — no legitimate intake ref is ever one (intake
+	// stores no file; real refs come from storeEvidenceFile under
+	// EvidenceDir), and either shape could plant an os.Remove target
+	// for the next re-upload. Bare filenames and EvidenceDir-relative
+	// paths stay allowed. The semantic guard is evidenceRefInsideDir
+	// at delete time; this is defense-in-depth at the plant site.
+	if !validIntakeEvidenceRef(in.EvidenceRef) {
+		return nil, errors.New("مسار مرجع الإيصال غير مسموح — استخدم اسم ملف أو مساراً نسبياً داخل مجلد الإيصالات")
 	}
 	itemsJSON, err := json.Marshal(in.Items)
 	if err != nil {
@@ -415,6 +436,16 @@ func (s *Store) ResolveOrderEvidence(ctx context.Context, user *auth.User, id in
 		if cur.Status == OrderCanceled {
 			return errors.New("لا يمكن مراجعة دليل دفع طلب ملغى")
 		}
+		// FX3-S (R3B-L1): a declared transfer below the order total is
+		// underpaid — refuse, no override; the order stays awaiting
+		// verification and staff contacts the customer. EvidenceAmount
+		// 0 means no amount was declared at all (staff intake and
+		// pre-Lane-B rows never set it), so only a declared amount is
+		// gated; overpayment stays allowed.
+		if cur.EvidenceAmount > 0 && cur.EvidenceAmount < cur.Total {
+			return fmt.Errorf("المبلغ المحوّل المعلن (%s) أقل من إجمالي الطلب (%s) — راجع العميل قبل التحقق",
+				money.FormatEGP(cur.EvidenceAmount), money.FormatEGP(cur.Total))
+		}
 		if _, err := tx.Exec(`UPDATE OnlineOrders SET PaymentStatus=?, UpdatedAt=?
 			WHERE OrderID=?`, PayVerified, Now(), id); err != nil {
 			return err
@@ -460,6 +491,17 @@ func (s *Store) SetOnlineOrderStatus(ctx context.Context, user *auth.User, id in
 		}
 		if !allowed {
 			return fmt.Errorf("لا يمكن نقل الطلب من %s إلى %s", cur.Status, status)
+		}
+		// FX4-S (R4B-M1): an order whose payment evidence is still
+		// AWAITING_VERIFICATION must not advance — the FX3-S verify
+		// gate would otherwise be bypassed via the status machine
+		// (an underpaid order could reach DELIVERED and book full
+		// courier debt). CANCELED stays allowed so staff can cancel
+		// an underpaid order; COD orders (PayPending) are exempt by
+		// construction since the gate triggers only on
+		// AWAITING_VERIFICATION.
+		if cur.PaymentStatus == PayAwaitingVerification && status != OrderCanceled {
+			return errors.New("لا يمكن نقل الطلب قبل التحقق من دليل الدفع")
 		}
 		if _, err := tx.Exec(`UPDATE OnlineOrders SET Status=?, UpdatedAt=?
 			WHERE OrderID=?`, status, Now(), id); err != nil {

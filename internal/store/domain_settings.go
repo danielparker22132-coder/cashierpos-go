@@ -1,4 +1,4 @@
-// Package store — B4: settings (store profile, auto-lock, dark mode,
+// Package store — B4: settings (store profile, auto-lock,
 // delivery zones, scale settings, cloud-backup settings, DB reset).
 package store
 
@@ -85,9 +85,6 @@ func (s *Store) SaveAutoLockMinutes(ctx context.Context, user *auth.User, minute
 	})
 }
 
-// GetDarkMode reports whether dark mode is on.
-func (s *Store) GetDarkMode() bool { return s.GetSetting("dark_mode") == "1" }
-
 // --- Auto-lock session activity (FIX-3 M2) ---
 
 // sessionTimeFormat is the timestamp format used by Sessions.CreatedAt
@@ -154,18 +151,6 @@ func (s *Store) ListAutoLockOverrides() []AutoLockOverride {
 		out = append(out, AutoLockOverride{UserName: name, Minutes: mins})
 	}
 	return out
-}
-
-// SetDarkMode saves the dark-mode flag (applies immediately on next render).
-func (s *Store) SetDarkMode(ctx context.Context, user *auth.User, on bool) error {
-	if err := rbac.Require(user.Role, rbac.PermAccessSettings); err != nil {
-		return err
-	}
-	v := "0"
-	if on {
-		v = "1"
-	}
-	return s.SetSetting("dark_mode", v)
 }
 
 // --- Delivery zones (Z-01..Z-07) ---

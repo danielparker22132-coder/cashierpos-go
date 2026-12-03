@@ -11,9 +11,9 @@ import (
 func seedReportData(t *testing.T, s *Store) {
 	t.Helper()
 	_, err := s.DB.Exec(`INSERT INTO Products(ProductID,Barcode,ProductName,BuyPrice,RetailPrice,Quantity,MinQuantity,IsActive)
-		VALUES(1,'111','سكر',5000,8000,2000,5000,1),
-		(2,'222','أرز',4000,6000,50000,5000,1),
-		(3,'333','زيت',10000,15000,3000,5000,1)`)
+		VALUES(101,'111','سكر',5000,8000,2000,5000,1),
+		(102,'222','أرز',4000,6000,50000,5000,1),
+		(103,'333','زيت',10000,15000,3000,5000,1)`)
 	if err != nil {
 		t.Fatalf("seed products: %v", err)
 	}
@@ -32,15 +32,15 @@ func seedReportData(t *testing.T, s *Store) {
 	}
 	// Details: qty in milliunits; BuyPrice in cents.
 	_, err = s.DB.Exec(`INSERT INTO InvoiceDetails(InvoiceID,ProductID,ProductName,Quantity,UnitPrice,BuyPrice,TotalPrice)
-		VALUES(1,1,'سكر',2000,8000,5000,16000),
-		(1,2,'أرز',1000,6000,4000,6000),
-		(2,2,'أرز',2000,6000,4000,12000),
-		(3,3,'زيت',1000,15000,10000,15000)`)
+		VALUES(1,101,'سكر',2000,8000,5000,16000),
+		(1,102,'أرز',1000,6000,4000,6000),
+		(2,102,'أرز',2000,6000,4000,12000),
+		(3,103,'زيت',1000,15000,10000,15000)`)
 	if err != nil {
 		t.Fatalf("seed details: %v", err)
 	}
 	_, err = s.DB.Exec(`INSERT INTO Returns(InvoiceID,ProductID,ProductName,Quantity,UnitPrice,BuyPrice,TotalRefund,Reason,UserID,UserName,ReturnDate,ReturnPaymentMethod,ShiftID)
-		VALUES(1,1,'سكر',1000,8000,5000,8000,'تالف',1,'admin','2026-11-25 13:00:00','Cash',0)`)
+		VALUES(1,101,'سكر',1000,8000,5000,8000,'تالف',1,'admin','2026-11-25 13:00:00','Cash',0)`)
 	if err != nil {
 		t.Fatalf("seed returns: %v", err)
 	}

@@ -87,6 +87,10 @@ func (s *Server) registerAdminRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /settings/demo/seed", s.RequirePerm(rbac.PermAccessSettings, s.handleSettingsDemoSeed))
 	m.HandleFunc("POST /settings/demo/clear", s.RequirePerm(rbac.PermAccessSettings, s.handleSettingsDemoClear))
 
+	// Lane S2 (Elprof): home hero slides CRUD + FAQ + contact
+	// settings — admin-only, same gate as the settings page.
+	s.registerHomeSlideRoutes(m)
+
 	// --- Backup ---
 	m.HandleFunc("GET /backup", s.RequirePerm(rbac.PermBackup, s.handleBackupList))
 	m.HandleFunc("POST /backup/now", s.RequirePerm(rbac.PermBackup, s.handleBackupNow))
@@ -228,6 +232,10 @@ func adminErrZeroData(tmpl string) any {
 		}
 	case "settings_page.html":
 		return settingsView{}
+	case "slides_list.html":
+		return slidesListData{}
+	case "slides_form.html":
+		return slideFormData{Slide: store.HomeSlide{IsActive: true}}
 	case "backup_list.html":
 		return struct {
 			Backups []store.BackupInfo
@@ -769,7 +777,6 @@ func (s *Server) handlePermissionsMatrix(w http.ResponseWriter, r *http.Request)
 type settingsView struct {
 	Profile      store.StoreProfile
 	AutoLock     int
-	DarkMode     bool
 	// M4-2: admin auto-close toggle (default ON, AppSettings key
 	// auto_close_stale_shifts — Python auto_close_stale_shifts_enabled).
 	AutoCloseStale bool
@@ -781,6 +788,9 @@ type settingsView struct {
 	ScaleTestErr   string
 	// M8: how many demo rows currently exist (IsDemo=1).
 	Demo store.DemoCounts
+	// Lane S2: store FAQ JSON (editor value) + contact settings.
+	FAQ     string
+	Contact store.StoreContact
 }
 
 func (s *Server) settingsData(r *http.Request) (settingsView, error) {
@@ -788,10 +798,16 @@ func (s *Server) settingsData(r *http.Request) (settingsView, error) {
 	v := settingsView{
 		Profile:        s.Store.GetStoreProfile(),
 		AutoLock:       s.Store.GetAutoLockMinutes(),
-		DarkMode:       s.Store.GetDarkMode(),
 		AutoCloseStale: s.Store.AutoCloseStaleShiftsEnabled(),
 		Zones:          s.Store.GetDeliveryZones(),
 		Cloud:          s.Store.GetCloudBackupSettings(),
+		// Lane S2: FAQ editor shows the stored JSON ("" when the key
+		// is unset — no silent default, so the editor and the
+		// storefront agree; a cleared FAQ stays cleared — the seed
+		// runs once only, IQ-L9 marker guard); contact fields show
+		// the stored values (empty until the admin fills them).
+		FAQ:     s.Store.GetFAQRaw(),
+		Contact: s.Store.GetStoreContact(),
 	}
 	// M8: demo counts for the Settings demo section (best effort —
 	// the page must stay usable if the count fails).
@@ -848,10 +864,10 @@ func (s *Server) handleSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 		s.settingsReload(w, r, "", err)
 		return
 	}
-	if err := s.Store.SetDarkMode(r.Context(), u, r.FormValue("dark_mode") == "1"); err != nil {
-		s.settingsReload(w, r, "", err)
-		return
-	}
+	// IQ1/IQ-L11: the dark_mode setting is no longer read by any
+	// template and no longer saved from the settings form — the site
+	// is light-only. GetDarkMode/SetDarkMode were deleted (IQ-L11);
+	// the "dark_mode" seed row stays inert (never read).
 	// M4-2: admin auto-close toggle (default ON). Respect it in both
 	// the global sweep and the per-user rollover; the manual sweep
 	// bypasses it.
@@ -859,7 +875,7 @@ func (s *Server) handleSettingsGeneral(w http.ResponseWriter, r *http.Request) {
 		s.settingsReload(w, r, "", err)
 		return
 	}
-	s.settingsReload(w, r, "تم حفظ الإعدادات العامة (الوضع الداكن يُطبَّق فوراً)", nil)
+	s.settingsReload(w, r, "تم حفظ الإعدادات العامة", nil)
 }
 
 // handleZonesPage renders the read-only delivery-zones list (FIX-1 M7):

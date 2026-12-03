@@ -21,6 +21,11 @@ import (
 
 func TestFixE2EFA_Storefront(t *testing.T) {
 	e := newEnv(t, false)
+	// Lane S2 seeds 3 active admin slides on a fresh DB; the E-L6
+	// hero-fallback assertion only renders with none active.
+	if _, err := e.store.DB.Exec(`DELETE FROM HomeSlides`); err != nil {
+		t.Fatalf("clear slides: %v", err)
+	}
 	guest := newClient(t, true)
 	seed := []struct {
 		name, barcode string
@@ -39,6 +44,10 @@ func TestFixE2EFA_Storefront(t *testing.T) {
 	}
 	oilID := e.queryInt(`SELECT ProductID FROM Products WHERE Barcode='9000003'`)
 	sugarID := e.queryInt(`SELECT ProductID FROM Products WHERE Barcode='9000001'`)
+	// P2 seeds real photos into every fresh DB; E-L6 pins the
+	// no-image hero fallback, so clear the seed photos first (the FA
+	// fixtures carry no ImageURL — see clearSeedPhotos).
+	clearSeedPhotos(t, e)
 
 	// 10% offer on the sugar, so the catalog carries original + is_offer.
 	e.changeAdminPassword()
@@ -61,7 +70,7 @@ func TestFixE2EFA_Storefront(t *testing.T) {
 	if strings.Contains(home, "جاري تحميل صورة المنتج") {
 		t.Fatalf("home still shows the hero loading text (E-L6)")
 	}
-	if !strings.Contains(home, `<div class="store-hero-img" id="hero-image"><span class="store-hero-name">هايبر الأمانة</span></div>`) {
+	if !strings.Contains(home, `<div class="store-hero-img" id="hero-image"><span class="store-hero-name">Elprof Store</span></div>`) {
 		t.Fatalf("hero fallback is not the static store name (E-L6): %.500q", home)
 	}
 	// E-L7: the oil card is unavailable with the reason, Add disabled,

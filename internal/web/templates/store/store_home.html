@@ -1,14 +1,57 @@
 {{template "store-top" .}}
 <script>window.STORE_CATALOG = {{.Data.CatalogJSON}};</script>
-{{if and (eq .Data.ActiveCategory "") (eq .Data.Search "")}}<section class="store-hero">
-  <div class="store-hero-copy">
-    <h1>طلبات بيتك من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</h1>
-    <p class="store-hero-tag">مخزون حقيقي وأسعار معتمدة، توصيل مجاني في نجع حمادي، والدفع عند الاستلام</p>
-    <a class="store-btn store-btn-primary" href="#store-grid" style="padding-top:12px;padding-bottom:12px">تسوق الآن</a>
-  </div>
-  <div class="store-hero-media">
-    <div class="store-hero-img" id="hero-image">{{if .Data.HeroImageURL}}<img src="{{.Data.HeroImageURL}}" alt="صورة المتجر">{{else}}<span class="store-hero-name">{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</span>{{end}}</div>
-  </div>
+{{if .Data.NoFilter}}<section class="store-hero store-hero-slider" id="hero-slider" role="region" aria-roledescription="عارض" aria-label="عروض المتجر">
+{{if .Data.Slides}}{{range $i, $sl := .Data.Slides}}<div class="store-hero-slide{{if eq $i 0}} is-active{{end}}" data-hero-slide role="group" aria-roledescription="شريحة">
+    <div class="store-hero-copy">
+      <h1>{{$sl.Title}}</h1>
+      {{if $sl.Subtitle}}<p class="store-hero-tag">{{$sl.Subtitle}}</p>{{end}}
+      {{if $sl.LinkURL}}<a class="store-btn store-btn-primary" href="{{$sl.LinkURL}}" style="padding-top:12px;padding-bottom:12px">تسوق الآن</a>{{end}}
+    </div>
+    <div class="store-hero-media">
+      <div class="store-hero-img">{{if $sl.ImageURL}}<img src="{{$sl.ImageURL}}" alt="{{$sl.Title}}">{{else}}<span class="store-hero-name">{{if $.Data.Profile.Name}}{{$.Data.Profile.Name}}{{else}}Elprof Store{{end}}</span>{{end}}</div>
+    </div>
+  </div>{{end}}{{if gt (len .Data.Slides) 1}}<div class="store-hero-controls">
+    <button type="button" class="store-hero-nav" data-hero-prev aria-label="الشريحة السابقة">›</button>
+    <div class="store-hero-dots" aria-label="شرائح العروض">
+      <button type="button" class="store-hero-dot is-active" data-hero-dot aria-label="الشريحة 1" aria-current="true"></button>{{range $i, $sl := .Data.Slides}}{{if gt $i 0}}<button type="button" class="store-hero-dot" data-hero-dot aria-label="شريحة عرض"></button>{{end}}{{end}}
+    </div>
+    <button type="button" class="store-hero-nav" data-hero-next aria-label="الشريحة التالية">‹</button>
+  </div>{{end}}{{else}}
+  <div class="store-hero-slide is-active" data-hero-slide role="group" aria-roledescription="شريحة">
+    <div class="store-hero-copy">
+      <h1>موبايلات وإكسسوارات أصلية من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}}</h1>
+      <p class="store-hero-tag">مخزون حقيقي وأسعار معتمدة، توصيل مجاني في نجع حمادي، والدفع عند الاستلام</p>
+      <a class="store-btn store-btn-primary" href="#store-grid" style="padding-top:12px;padding-bottom:12px">تسوق الآن</a>
+    </div>
+    <div class="store-hero-media">
+      <div class="store-hero-img" id="hero-image">{{if .Data.HeroImageURL}}<img src="{{.Data.HeroImageURL}}" alt="صورة المتجر">{{else}}<span class="store-hero-name">{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}}</span>{{end}}</div>
+    </div>
+  </div>{{range .Data.HeroSlides}}<div class="store-hero-slide" data-hero-slide role="group" aria-roledescription="شريحة">
+    <div class="store-hero-copy">
+      <span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span>
+      <h1>{{.Name}}</h1>
+      <p class="store-hero-tag"><span class="store-old-price num">{{egp .OriginalPrice}}</span> <span class="store-price num">{{egp .DisplayPrice}}</span></p>
+      <a class="store-btn store-btn-primary" href="/store/product/{{.ID}}" style="padding-top:12px;padding-bottom:12px">عرض المنتج</a>
+    </div>
+    <div class="store-hero-media">
+      <div class="store-hero-img"><img src="{{.ImageURL}}" alt="{{.Name}}"></div>
+    </div>
+  </div>{{end}}{{if .Data.HeroSlides}}<div class="store-hero-controls">
+    <button type="button" class="store-hero-nav" data-hero-prev aria-label="الشريحة السابقة">›</button>
+    <div class="store-hero-dots" aria-label="شرائح العروض">
+      <button type="button" class="store-hero-dot is-active" data-hero-dot aria-label="الشريحة 1" aria-current="true"></button>{{range .Data.HeroSlides}}<button type="button" class="store-hero-dot" data-hero-dot aria-label="شريحة عرض"></button>{{end}}
+    </div>
+    <button type="button" class="store-hero-nav" data-hero-next aria-label="الشريحة التالية">‹</button>
+  </div>{{end}}{{end}}
+</section>
+{{/* Lane S1: trust bar directly under the hero (structure only from
+   the IQ-mobiles reference — no IQ brand, numbers or contact details).
+   The hotline cell renders only when the store_hotline setting is set. */}}
+<section class="store-trustbar" aria-label="مميزات المتجر">
+  <div class="store-trust-cell"><h3>ضمان الوكيل</h3><p>منتجات أصلية</p></div>
+  <div class="store-trust-cell"><h3>شحن لكل المحافظات</h3><p>توصيل سريع</p></div>
+  <div class="store-trust-cell"><h3>الفروع</h3><p>نجع حمادي</p></div>
+  {{if .Data.Hotline}}<div class="store-trust-cell"><h3>الخط الساخن</h3><p class="num" dir="ltr">{{.Data.Hotline}}</p></div>{{end}}
 </section>
 <section class="store-info-grid" aria-label="مميزات المتجر">
   <div class="store-info-card"><h3>التوصيل</h3><p>حسب المناطق المفعلة من المدير</p></div>
@@ -16,9 +59,42 @@
   <div class="store-info-card"><h3>التوصيل مجاني</h3><p>التوصيل مجاني في نجع حمادي</p></div>
   <div class="store-info-card"><h3>دفع إلكتروني آمن</h3><p>انستاباي وفودافون كاش</p></div>
 </section>{{end}}
-{{if .Data.Categories}}<div class="store-chips" role="navigation" aria-label="أقسام المتجر">
-  <a href="/"{{if eq .Data.ActiveCategory ""}} class="active"{{end}}>الكل</a>
-  {{range .Data.Categories}}<a href="/?category={{.}}"{{if eq $.Data.ActiveCategory .}} class="active"{{end}}>{{.}}</a>{{end}}
+{{/* Lane S1: home sections (IQ-mobiles structure only — no IQ brand or
+   light look). Unfiltered home only (IQ-M3 NoFilter: any filter —
+   category/search/offer/maxPrice/inStock — keeps the plain catalog
+   grid below). No installment wording anywhere on this page — prices
+   are cash only. */}}
+{{if .Data.NoFilter}}
+{{if .Data.Bestsellers}}<section class="store-home-section" aria-label="{{if .Data.BestsellersRanked}}الأكثر مبيعاً{{else}}وصل حديثاً{{end}}">
+  <div class="store-section-head"><h2>{{if .Data.BestsellersRanked}}الأكثر مبيعاً{{else}}وصل حديثاً{{end}}</h2><a href="/#store-grid">عرض الكل</a></div>
+  <div class="store-section-grid">{{range .Data.Bestsellers}}{{template "store-product-card" .}}{{end}}</div>
+</section>{{end}}
+{{if .Data.HasOffers}}<section class="store-offers-banner" aria-label="عروض المتجر">
+  <h2>خصومات نهاية العام</h2>
+  <p>أقوى العروض والخصومات</p>
+  <a class="store-btn store-btn-primary" href="/?offer=1">شوف العروض</a>
+</section>{{end}}
+{{range .Data.Sections}}<section class="store-home-section" aria-label="{{.Title}}">
+  <div class="store-section-head"><h2>{{.Title}}</h2><a href="{{.AllHref}}">عرض الكل</a></div>
+  <div class="store-section-grid">{{range .Products}}{{template "store-product-card" .}}{{end}}</div>
+</section>{{end}}
+<section class="store-why" aria-label="ليه Elprof Store؟">
+  <h2>ليه Elprof Store؟</h2>
+  <div class="store-why-grid">
+    <div class="store-why-cell"><h3>ضمان الوكيل</h3><p>منتجات أصلية بضمان الوكيل</p></div>
+    <div class="store-why-cell"><h3>منتجات أصلية</h3><p>مخزون حقيقي وأسعار معتمدة</p></div>
+    <div class="store-why-cell"><h3>توصيل سريع</h3><p>التوصيل مجاني في نجع حمادي</p></div>
+    {{if .Data.Hotline}}<div class="store-why-cell"><h3>الخط الساخن</h3><p class="num" dir="ltr">{{.Data.Hotline}}</p></div>{{end}}
+  </div>
+</section>
+{{if .Data.FAQ}}<section class="store-faq" aria-label="الأسئلة الشائعة">
+  <h2>الأسئلة الشائعة</h2>
+  {{range .Data.FAQ}}<details class="store-faq-item"><summary>{{.Q}}</summary><p>{{.A}}</p></details>{{end}}
+</section>{{end}}
+{{end}}
+{{if .Data.Categories}}<div class="store-chips" id="store-chips" role="navigation" aria-label="أقسام المتجر">
+  <a href="/"{{if eq .Data.ActiveCategory ""}} class="active" aria-current="page"{{end}}>الكل</a>
+  {{range .Data.Categories}}<a href="/?category={{.}}"{{if eq $.Data.ActiveCategory .}} class="active" aria-current="page"{{end}}>{{.}}</a>{{end}}
 </div>
 <p class="store-all-cats">جميع الأقسام: <a href="/">الكل</a>{{range .Data.Categories}} · <a href="/?category={{.}}">{{.}}</a>{{end}}</p>{{end}}
 <div class="store-filters" aria-label="فلترة المنتجات">
@@ -30,8 +106,8 @@
       <option value="name_asc">الاسم: أ - ي</option>
     </select>
   </label>
-  <label>فلترة: حتى <span id="max-price-label" class="num">200</span> ج.م
-    <input type="range" id="max-price" min="10" max="500" step="5" value="200" aria-label="أقصى سعر">
+  <label>فلترة: حتى <span id="max-price-label" class="num">100000</span> ج.م
+    <input type="range" id="max-price" min="10" max="100000" step="500" value="100000" aria-label="أقصى سعر">
   </label>
   <label><input type="checkbox" id="in-stock-only"> متوفر فقط</label>
   <button type="button" class="store-btn store-btn-small" id="clear-filters">إلغاء الفلاتر</button>
@@ -49,24 +125,8 @@
   <div class="store-skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line"></div></div>
 </div>
 {{if .Data.Products}}<div class="store-grid" id="store-grid">
-  {{range .Data.Products}}<article class="store-card" data-product-id="{{.ID}}" data-product-name="{{.Name}}" data-product-category="{{.Category}}" data-product-unit="{{.Unit}}" data-price-cents="{{.DisplayPrice}}" data-original-cents="{{.OriginalPrice}}" data-is-offer="{{.IsOffer}}" data-image-url="{{.ImageURL}}" data-stock-qty="{{qty .StockQty}}" data-min-qty="{{.MinQtyUnits}}" data-barcode="{{.Barcode}}">
-    {{if .ImageURL}}<img class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}" src="{{.ImageURL}}" alt="{{.Name}}" loading="lazy">{{else}}<div class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}"><span class="store-noimg">لا توجد صورة</span></div>{{end}}
-    {{if .Category}}<div class="store-cat">{{.Category}}</div>{{end}}
-    <h3><a href="/store/product/{{.ID}}">{{.Name}}</a></h3>
-    <div>
-      {{if .IsOffer}}<span class="store-old-price num">{{egp .OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .DisplayPrice}}</span>
-    </div>
-    {{if .IsOffer}}<div><span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span></div>{{end}}
-    {{$unavail := and (gt .StockQty 0) (gt .MinQuantity 0) (lt .StockQty .MinQuantity)}}
-    <div class="store-stock {{if eq .StockQty 0}}out{{else if $unavail}}out{{else if le .StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .StockQty 0}}نفذت الكمية{{else if $unavail}}غير متاح للطلب حالياً{{else if le .StockQty 3000}}كمية محدودة ({{qty .StockQty}} متوفرة){{else}}متوفر الآن ({{qty .StockQty}} متوفرة){{end}}</span></div>
-    {{if $unavail}}<div class="store-cat">الكمية المتوفرة أقل من الحد الأدنى للطلب</div>{{end}}
-    {{if gt .MinQtyUnits 1}}<div class="store-cat">الحد الأدنى للطلب: <span class="num">{{.MinQtyUnits}}</span></div>{{end}}
-    <div class="store-unit">{{.Unit}}</div>
-    <div class="store-actions">
-      <button type="button" class="store-btn store-btn-primary store-btn-small" data-add-to-cart="{{.ID}}"{{if or (eq .StockQty 0) $unavail}} disabled{{end}}>أضف للسلة</button>
-      <a class="store-btn store-btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
-    </div>
-  </article>{{end}}
+  {{range .Data.Products}}{{template "store-product-card" .}}{{end}}
+
 </div>
 <div class="store-empty" id="store-empty-panel" hidden>لا توجد منتجات مطابقة لبحثك. <button type="button" class="store-btn store-btn-small" id="empty-clear-filters">إلغاء الفلاتر</button></div>
 {{else}}<p class="store-empty">لا توجد منتجات متاحة حالياً.</p>{{end}}
@@ -93,4 +153,27 @@
   </div>
   <div class="store-track-result" id="track-result" aria-live="polite"></div>
 </section>
+{{/* Lane S1: shared product card — the main grid and every home
+   section render the same card (discount % badge, full name, cash
+   price in ج.م with the old price struck through when discounted).
+   Offer pricing comes from ListStoreProducts; nothing here reprices. */}}
+{{define "store-product-card"}}<article class="store-card" data-product-id="{{.ID}}" data-product-name="{{.Name}}" data-product-category="{{.Category}}" data-product-unit="{{.Unit}}" data-price-cents="{{.DisplayPrice}}" data-original-cents="{{.OriginalPrice}}" data-is-offer="{{.IsOffer}}" data-image-url="{{.ImageURL}}" data-stock-qty="{{qty .StockQty}}" data-min-qty="{{.MinQtyUnits}}" data-barcode="{{.Barcode}}">
+    {{if .IsOffer}}<span class="store-discount-badge">{{if gt (discountPct .OriginalPrice .DisplayPrice) 0}}خصم {{discountPct .OriginalPrice .DisplayPrice}}%{{else}}عرض خاص{{end}}</span>{{end}}
+    {{if .ImageURL}}<img class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}" src="{{.ImageURL}}" alt="{{.Name}}" loading="lazy">{{else}}<div class="store-img" data-product-id="{{.ID}}" data-quick-view="{{.ID}}" role="button" tabindex="0" aria-label="عرض تفاصيل {{.Name}}"><span class="store-noimg">لا توجد صورة</span></div>{{end}}
+    {{if .Category}}<div class="store-cat">{{.Category}}</div>{{end}}
+    <h3><a href="/store/product/{{.ID}}">{{.Name}}</a></h3>
+    <div>
+      {{if .IsOffer}}<span class="store-old-price num">{{egp .OriginalPrice}}</span> {{end}}<span class="store-price num">{{egp .DisplayPrice}}</span>
+    </div>
+    {{if .IsOffer}}<div><span class="store-offer">{{if .OfferName}}{{.OfferName}}{{else}}عرض خاص{{end}}</span></div>{{end}}
+    {{$unavail := and (gt .StockQty 0) (gt .MinQuantity 0) (lt .StockQty .MinQuantity)}}
+    <div class="store-stock {{if eq .StockQty 0}}out{{else if $unavail}}out{{else if le .StockQty 3000}}low{{else}}in{{end}}" data-product-id="{{.ID}}"><span class="dot"></span><span class="store-stock-text">{{if eq .StockQty 0}}نفذت الكمية{{else if $unavail}}غير متاح للطلب حالياً{{else if le .StockQty 3000}}كمية محدودة ({{qty .StockQty}} متوفرة){{else}}متوفر الآن ({{qty .StockQty}} متوفرة){{end}}</span></div>
+    {{if $unavail}}<div class="store-cat">الكمية المتوفرة أقل من الحد الأدنى للطلب</div>{{end}}
+    {{if gt .MinQtyUnits 1}}<div class="store-cat">الحد الأدنى للطلب: <span class="num">{{.MinQtyUnits}}</span></div>{{end}}
+    <div class="store-unit">{{.Unit}}</div>
+    <div class="store-actions">
+      <button type="button" class="store-btn store-btn-primary store-btn-small" data-add-to-cart="{{.ID}}"{{if or (eq .StockQty 0) $unavail}} disabled{{end}}>أضف للسلة</button>
+      <a class="store-btn store-btn-small" href="/store/product/{{.ID}}">التفاصيل</a>
+    </div>
+  </article>{{end}}
 {{template "store-bottom" .}}

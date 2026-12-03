@@ -9,12 +9,17 @@
 //     6220000000030, names with the "(تجريبي)" suffix verbatim, prices in
 //     EGP converted to integer cents (x100), quantities in whole units
 //     converted to milliunits (x1000 — Go stores Quantity as money.Qty).
+//     Elprof Store conversion: the demo rows are phones/accessories
+//     (iPhone 13 / Anker Bluetooth speaker / 25W fast charger), not
+//     groceries; barcodes, counts and semantics are unchanged.
 //   - 1 demo customer: "عميل تجريبي", "01000000001", "نجع حمادي".
 //   - Marking is the IsDemo=1 flag on both tables (Python's marking),
 //     NOT just the name suffix — ClearDemo deletes by the flag.
-//   - Trigger is a manual Settings action only: the real catalog starts
-//     EMPTY; seed() never auto-seeds demo rows (Python: "The real
-//     catalog starts EMPTY without this call", db.py:887-888).
+//   - Trigger is a manual Settings action only: seed() never
+//     auto-seeds demo rows — demo rows come only from this call.
+//     (Elprof: the real catalog is the seeded phone catalog in
+//     seed(); the old Python "real catalog starts EMPTY" no longer
+//     holds — see TestM8_SeedDemo_FreshCatalogIsPhoneShop.)
 //   - Idempotent: re-running seed_demo inserts nothing new (Python
 //     INSERT OR IGNORE on the UNIQUE barcode; customer checked by
 //     name + IsDemo=1 first).
@@ -62,12 +67,12 @@ type demoProduct struct {
 }
 
 var demoProducts = []demoProduct{
-	// Python: ("6220000000016", "سكر 1 كجم (تجريبي)", "20", "25", "23", "22", "50", "5")
-	{Barcode: "6220000000016", Name: "سكر 1 كجم (تجريبي)", BuyPrice: 2000, RetailPrice: 2500, WholesalePrice: 2300, BulkPrice: 2200, Quantity: 50000, MinQuantity: 5000},
-	// Python: ("6220000000023", "أرز 1 كجم (تجريبي)", "28", "35", "32", "30", "40", "5")
-	{Barcode: "6220000000023", Name: "أرز 1 كجم (تجريبي)", BuyPrice: 2800, RetailPrice: 3500, WholesalePrice: 3200, BulkPrice: 3000, Quantity: 40000, MinQuantity: 5000},
-	// Python: ("6220000000030", "زيت 1 لتر (تجريبي)", "60", "75", "70", "68", "30", "5")
-	{Barcode: "6220000000030", Name: "زيت 1 لتر (تجريبي)", BuyPrice: 6000, RetailPrice: 7500, WholesalePrice: 7000, BulkPrice: 6800, Quantity: 30000, MinQuantity: 5000},
+	// Elprof: iPhone 13 (تجريبي) — buy 28000, retail 32000, wholesale 30500, bulk 29500; 15 units, min 3.
+	{Barcode: "6220000000016", Name: "iPhone 13 (تجريبي)", BuyPrice: 2800000, RetailPrice: 3200000, WholesalePrice: 3050000, BulkPrice: 2950000, Quantity: 15000, MinQuantity: 3000},
+	// Elprof: سماعة بلوتوث Anker (تجريبي) — buy 1200, retail 1600, wholesale 1400, bulk 1300; 30 units, min 5.
+	{Barcode: "6220000000023", Name: "سماعة بلوتوث Anker (تجريبي)", BuyPrice: 120000, RetailPrice: 160000, WholesalePrice: 140000, BulkPrice: 130000, Quantity: 30000, MinQuantity: 5000},
+	// Elprof: شاحن سريع 25W (تجريبي) — buy 350, retail 500, wholesale 420, bulk 380; 50 units, min 10.
+	{Barcode: "6220000000030", Name: "شاحن سريع 25W (تجريبي)", BuyPrice: 35000, RetailPrice: 50000, WholesalePrice: 42000, BulkPrice: 38000, Quantity: 50000, MinQuantity: 10000},
 }
 
 // demoCustomers mirrors Python DEMO_CUSTOMERS verbatim:

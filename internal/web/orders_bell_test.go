@@ -250,22 +250,18 @@ func TestOrdersBell_CanceledEvidenceOrderDropsOut(t *testing.T) {
 	}
 
 	// Contrast: a COMPLETED order with awaiting payment still counts —
-	// payment review is still owed on a delivered order.
+	// payment review is still owed on a delivered order. The advance path
+	// itself is now gated (FX4/R4B-M1: an AWAITING_VERIFICATION order
+	// cannot advance), so the legacy COMPLETED+awaiting state is seeded
+	// directly in the DB — the bell-count logic under test is unchanged.
 	code, data = e.postJSON(admin, "/api/staff/orders", orderBody("عميل مكتمل بدليل", "AWAITING_VERIFICATION"))
 	if code != http.StatusCreated {
 		t.Fatalf("intake completed-candidate: want 201, got %d %v", code, data)
 	}
 	order2, _ := data["order"].(map[string]any)
-	oid2 := itoa(int64(order2["order_id"].(float64)))
-	for _, st := range []string{"PREPARED", "READY", "DELIVERED", "COMPLETED"} {
-		// FIX-13 R13-M2: DELIVERED now requires a courier name.
-		body := map[string]any{"status": st}
-		if st == "DELIVERED" {
-			body["courier_name"] = "مندوب التوصيل"
-		}
-		if code, data := e.postJSON(admin, "/api/staff/orders/"+oid2+"/status", body); code != http.StatusOK {
-			t.Fatalf("advance to %s: want 200, got %d %v", st, code, data)
-		}
+	oid2n := int64(order2["order_id"].(float64))
+	if _, err := e.store.DB.Exec(`UPDATE OnlineOrders SET Status='COMPLETED' WHERE OrderID=?`, oid2n); err != nil {
+		t.Fatalf("seed COMPLETED+awaiting order: %v", err)
 	}
 	if code, data := e.getJSON(cash, "/api/staff/orders/pending-count"); data["pendingCount"] != float64(1) {
 		t.Fatalf("pending after COMPLETED+awaiting: want 1, got %d %v", code, data)

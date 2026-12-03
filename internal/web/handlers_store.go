@@ -94,14 +94,94 @@ func noStore(w http.ResponseWriter) {
 // store page's Data struct. Profile comes from GetStoreProfile() fresh
 // per request (DECISIONS Q13) — the header shows the live store
 // name/address/phone. ActiveNav marks the public nav item.
+// Hotline/Email/WhatsApp are the public contact settings (lane S1):
+// store_hotline / store_email / store_whatsapp, owned by lane S2 —
+// "" when unset, and the footer/trust bar render each only when set.
 type storePageData struct {
 	Profile   store.StoreProfile
 	ActiveNav string // "home" | "product" | "cart" | "checkout" | "order"
+	Hotline   string
+	Email     string
+	WhatsApp  string // normalized wa.me / http(s) link, "" when unset
 }
 
 // storeChrome builds the common store-page data for a request.
 func (s *Server) storeChrome(nav string) storePageData {
-	return storePageData{Profile: s.Store.GetStoreProfile(), ActiveNav: nav}
+	return storePageData{
+		Profile:  s.Store.GetStoreProfile(),
+		ActiveNav: nav,
+		Hotline:  strings.TrimSpace(s.Store.GetSetting("store_hotline")),
+		Email:    strings.TrimSpace(s.Store.GetSetting("store_email")),
+		WhatsApp: whatsappLink(strings.TrimSpace(s.Store.GetSetting("store_whatsapp"))),
+	}
+}
+
+// whatsappLink normalizes the store_whatsapp setting (lane S2 owns its
+// format) into a link: an http(s) URL passes through untouched; a bare
+// phone number becomes https://wa.me/<digits in international form>.
+// Only phone-shaped input is accepted (optional leading "+", digits,
+// spaces, dashes, parentheses) — anything else (e.g. "call me
+// 123456789") renders no link (""). Egyptian numbers are normalized
+// like the checkout phone code: a leading "00" is stripped, a bare
+// local 010/011/012/015 number loses its leading "0" and gains the
+// "20" country code, and a 10-digit 1xxxxxxxxx form gains "20" too.
+// A link is emitted ONLY for a valid Egyptian international mobile:
+// exactly 12 digits, "20" + a 10-digit subscriber starting "1" with
+// the operator digit 0/1/2/5 (010/011/012/015). Any other digit
+// string — non-Egyptian, wrong length, wrong prefix — renders no
+// link. Never invents a number — "" in means "" out.
+func whatsappLink(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
+		return v
+	}
+	// Phone-shaped only: optional leading "+", then digits, spaces,
+	// dashes and parentheses. Any letter or other character rejects
+	// the value.
+	for i, r := range v {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '+' && i == 0:
+		case r == ' ' || r == '-' || r == '(' || r == ')':
+		default:
+			return ""
+		}
+	}
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, v)
+	if len(digits) < 9 {
+		return ""
+	}
+	if strings.HasPrefix(digits, "00") {
+		digits = digits[2:]
+	}
+	switch {
+	case strings.HasPrefix(digits, "20") && len(digits) == 12:
+		// Already in international form.
+	case strings.HasPrefix(digits, "0") && len(digits) == 11:
+		digits = "20" + digits[1:]
+	case len(digits) == 10 && strings.HasPrefix(digits, "1"):
+		digits = "20" + digits
+	default:
+		return ""
+	}
+	// R2B-L1: only a valid Egyptian international mobile gets a
+	// link — exactly 12 digits, "20" + "1" + operator digit
+	// (0/1/2/5, i.e. 010/011/012/015) + 8 subscriber digits.
+	// Anything else (non-Egyptian, wrong length/prefix) is no link.
+	if len(digits) != 12 || !strings.HasPrefix(digits, "20") ||
+		digits[2] != '1' ||
+		(digits[3] != '0' && digits[3] != '1' && digits[3] != '2' && digits[3] != '5') {
+		return ""
+	}
+	return "https://wa.me/" + digits
 }
 
 // catalogItem is one product as embedded JSON for the cart/checkout
@@ -122,6 +202,10 @@ type catalogItem struct {
 	Price     money.Cents `json:"price"`    // display price, cents
 	Original  money.Cents `json:"original"` // retail price, cents
 	IsOffer   bool        `json:"is_offer"`
+	// OfferName is the live offer's name (IQ-L7 — the quick-view
+	// modal renders it instead of the generic "عرض خاص"); "" when
+	// the offer has no name, and the JS falls back to "عرض خاص".
+	OfferName string      `json:"offer_name"`
 	ImageURL  string      `json:"image_url"`
 	MinQty    int64       `json:"min_qty"`   // whole units, 0 = no minimum
 	Available int64       `json:"available"` // whole units in stock (D1)
@@ -138,6 +222,7 @@ func storeCatalogJSON(products []*store.StoreProduct) template.JS {
 		items = append(items, catalogItem{
 			ID: p.ID, Name: p.Name, Category: p.Category, Unit: p.Unit,
 			Price: p.DisplayPrice, Original: p.OriginalPrice, IsOffer: p.IsOffer,
+			OfferName: p.OfferName,
 			ImageURL: p.ImageURL, MinQty: int64(p.MinQuantity / money.OneUnit),
 			Available: int64(p.StockQty / money.OneUnit),
 			Barcode:   p.Barcode,
@@ -171,7 +256,7 @@ func storeCategories(products []*store.StoreProduct) []string {
 // storeHomeData is the home page's data. The catalog query params
 // (Lane B) are echoed back so the template/JS can keep the filters:
 // search (name substring, case-insensitive), sort ("" | price_asc |
-// price_desc | name_asc), maxPrice (EGP, default 200), inStock
+// price_desc | name_asc), maxPrice (EGP, default 100000), inStock
 // ("1" = only stock > 0). TotalCount is the FILTERED count (the count
 // line shows it). HeroImageURL is the hero photo URL ("" = none).
 type storeHomeData struct {
@@ -183,14 +268,236 @@ type storeHomeData struct {
 	Sort           string
 	MaxPrice       money.Cents
 	InStock        bool
+	OfferOnly      bool // "?offer=1": grid shows offer products only (lane S1)
 	TotalCount     int
 	HeroImageURL   string
+	HeroSlides     []heroSlide
+	// Lane S2: admin-settable slides (ListActiveHomeSlides). When
+	// non-empty the template renders these INSTEAD of the intro +
+	// offer slides; when empty the template falls back to the lane M
+	// behaviour (intro slide + HeroSlides).
+	Slides         []store.HomeSlide
 	CatalogJSON    template.JS
+	// Lane S1 home sections (unfiltered home only — empty otherwise):
+	Bestsellers []*store.StoreProduct
+	// BestsellersRanked is true only when at least one bestseller
+	// comes from actual sales; when the section is the newest-first
+	// fallback (no sales yet) it is false and the template relabels
+	// the heading to "وصل حديثاً" (IQ-L6 — the "الأكثر مبيعاً"
+	// heading must not assert a sales ranking that does not exist).
+	BestsellersRanked bool
+	Sections    []homeSection
+	HasOffers   bool // any offer product in the FILTERED catalog (shown)
+	FAQ         []faqItem
+	// NoFilter is the single "no filter active" condition (IQ-M3):
+	// no category/search/offer filter AND maxPrice at its default
+	// AND inStock off. sort is ordering-only, NOT a filter — a sort
+	// never hides a product, so it does not count here. The hero +
+	// admin slides + home sections render only when NoFilter.
+	NoFilter bool
 }
 
-// defaultCatalogMaxPrice is the reference's price-slider default:
-// 200 EGP (R1 §4.1).
-const defaultCatalogMaxPrice money.Cents = 20000
+// faqItem is one store_faq entry (lane S1 renders, lane S2 seeds/edits
+// the "store_faq" setting as JSON [{"q":"...","a":"..."}]; unparseable
+// or empty renders nothing — never placeholder text).
+type faqItem struct {
+	Q string `json:"q"`
+	A string `json:"a"`
+}
+
+// homeSection is one home-page category section (lane S1): a title, a
+// "عرض الكل" link to the existing category filter, and up to
+// homeSectionCap products.
+type homeSection struct {
+	Title    string
+	AllHref  string
+	Products []*store.StoreProduct
+}
+
+// homeSectionCap is the per-section product cap (lane S1).
+const homeSectionCap = 8
+
+// parseStoreFAQ parses the store_faq setting; nil on empty/unparseable
+// (the template renders nothing then) and drops entries with an empty
+// question or answer.
+func parseStoreFAQ(raw string) []faqItem {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var items []faqItem
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil
+	}
+	out := items[:0]
+	for _, it := range items {
+		// FX3-S (R3C-L2): trim Q/A like store.GetFAQ does — the two
+		// parsers of the same setting must agree.
+		it.Q = strings.TrimSpace(it.Q)
+		it.A = strings.TrimSpace(it.A)
+		if it.Q == "" || it.A == "" {
+			continue
+		}
+		out = append(out, it)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// homeBestsellers orders the catalog by actual sales (lane S1 rule):
+// BestsellerProductIDs (net units sold, returns subtracted); when no
+// sales exist yet, the fallback is the newest in-stock products
+// (highest ProductID first — ProductID is the insert order). Only
+// in-stock products are shown, capped at homeSectionCap.
+//
+// It also reports whether the list is really ranked: true when at
+// least one ranked product made it in (IQ-L6 — the caller relabels
+// the heading to "وصل حديثاً" when this is false, so the section
+// never claims a sales ranking on a fresh DB with zero sales).
+//
+// Fix round R2, R2-L2 (coordinator ruling — RULE CHANGE, reverses
+// the fix-round-1 B-L4 top-up rule): when the list is RANKED, it
+// shows ONLY ranked products — no fillers. A 1-sale section renders
+// exactly 1 card under "الأكثر مبيعاً"; the section may render thin
+// until more sales exist, because topping it up with never-sold
+// products would make the ranking claim untrue for most of the
+// cards. When UNRANKED, the "وصل حديثاً" fallback keeps the newest
+// 8 as before.
+func homeBestsellers(products []*store.StoreProduct, rankedIDs []int64) ([]*store.StoreProduct, bool) {
+	byID := make(map[int64]*store.StoreProduct, len(products))
+	for _, p := range products {
+		byID[p.ID] = p
+	}
+	out := make([]*store.StoreProduct, 0, homeSectionCap)
+	ranked := false
+	for _, id := range rankedIDs {
+		if p, ok := byID[id]; ok && p.StockQty >= money.OneUnit {
+			out = append(out, p)
+			ranked = true
+			if len(out) >= homeSectionCap {
+				return out, ranked
+			}
+		}
+	}
+	if ranked {
+		// R2-L2: ranked-only — no top-up fillers.
+		return out, ranked
+	}
+	// Fallback (no sales yet): newest in-stock first.
+	sorted := make([]*store.StoreProduct, 0, len(products))
+	for _, p := range products {
+		if p.StockQty >= money.OneUnit {
+			sorted = append(sorted, p)
+		}
+	}
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID > sorted[j].ID })
+	if len(sorted) > homeSectionCap {
+		sorted = sorted[:homeSectionCap]
+	}
+	return sorted, false
+}
+
+// buildHomeSections builds the category sections (lane S1), in display
+// order: موبايلات Apple, ساعات ذكية, إيربودز, then Elprof's own
+// catalog categories (موبايلات, سماعات, شواحن وباور بانك, جرابات
+// وحماية — ساعات ذكية already shown above, so it is not repeated).
+// "موبايلات Apple" = موبايلات whose name mentions iPhone/Apple/ابل;
+// "إيربودز" = سماعات whose name mentions AirPods/إيربودز. A section
+// renders only when it has at least one product; each is capped at
+// homeSectionCap. Products may repeat across sections, as on the
+// reference (a bestseller is also listed under its category).
+func buildHomeSections(products []*store.StoreProduct) []homeSection {
+	capAt := func(in []*store.StoreProduct) []*store.StoreProduct {
+		if len(in) > homeSectionCap {
+			return in[:homeSectionCap]
+		}
+		return in
+	}
+	byCat := func(cat string) []*store.StoreProduct {
+		var out []*store.StoreProduct
+		for _, p := range products {
+			if p.Category == cat {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	containsAny := func(name string, needles ...string) bool {
+		lower := strings.ToLower(name)
+		for _, n := range needles {
+			if strings.Contains(lower, n) {
+				return true
+			}
+		}
+		return false
+	}
+	var apple, earbuds []*store.StoreProduct
+	for _, p := range products {
+		if p.Category == "موبايلات" && containsAny(p.Name, "iphone", "apple", "ابل") {
+			apple = append(apple, p)
+		}
+		if p.Category == "سماعات" && containsAny(p.Name, "airpods", "إيربودز") {
+			earbuds = append(earbuds, p)
+		}
+	}
+	sections := []homeSection{
+		{Title: "موبايلات Apple", AllHref: "/?category=" + url.QueryEscape("موبايلات"), Products: capAt(apple)},
+		{Title: "ساعات ذكية", AllHref: "/?category=" + url.QueryEscape("ساعات ذكية"), Products: capAt(byCat("ساعات ذكية"))},
+		{Title: "إيربودز", AllHref: "/?category=" + url.QueryEscape("سماعات"), Products: capAt(earbuds)},
+		{Title: "موبايلات", AllHref: "/?category=" + url.QueryEscape("موبايلات"), Products: capAt(byCat("موبايلات"))},
+		{Title: "سماعات", AllHref: "/?category=" + url.QueryEscape("سماعات"), Products: capAt(byCat("سماعات"))},
+		{Title: "شواحن وباور بانك", AllHref: "/?category=" + url.QueryEscape("شواحن وباور بانك"), Products: capAt(byCat("شواحن وباور بانك"))},
+		{Title: "جرابات وحماية", AllHref: "/?category=" + url.QueryEscape("جرابات وحماية"), Products: capAt(byCat("جرابات وحماية"))},
+	}
+	out := sections[:0]
+	for _, s := range sections {
+		if len(s.Products) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// heroSlide is one offer slide of the home hero slider (lane M). The
+// intro slide (store copy + hero image) is always slide 0 in the
+// template; these follow it. Only offer products WITH an image become
+// slides, so a slide never renders an empty image tile.
+type heroSlide struct {
+	ID            int64
+	Name          string
+	OfferName     string
+	DisplayPrice  money.Cents
+	OriginalPrice money.Cents
+	ImageURL      string
+}
+
+// heroSlides picks up to 4 offer slides from the shown catalog, in
+// catalog order.
+func heroSlides(products []*store.StoreProduct) []heroSlide {
+	var out []heroSlide
+	for _, p := range products {
+		if !p.IsOffer || p.ImageURL == "" {
+			continue
+		}
+		out = append(out, heroSlide{
+			ID: p.ID, Name: p.Name, OfferName: p.OfferName,
+			DisplayPrice: p.DisplayPrice, OriginalPrice: p.OriginalPrice,
+			ImageURL: p.ImageURL,
+		})
+		if len(out) >= 4 {
+			break
+		}
+	}
+	return out
+}
+
+// defaultCatalogMaxPrice is the price-slider default: 100,000 EGP.
+// A phone shop's catalog runs to 65,000 EGP (iPhone 15 Pro); the old
+// 200 EGP grocery ceiling would have hidden every phone on the home
+// page (server-side filter + slider cap).
+const defaultCatalogMaxPrice money.Cents = 10000000
 
 func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	// Bare "/" catch-all: only GET (and HEAD, which net/http serves as
@@ -216,7 +523,9 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		LogErr(r, err)
 		_ = s.render(w, r, "store_home.html", Page{Title: "المتجر",
 			Error: "تعذّر تحميل المتجر — حاول مرة أخرى",
-			Data:  storeHomeData{storePageData: s.storeChrome("home")}})
+			// Load failure, not a filtered view: keep the intro hero
+			// (NoFilter) so the error page looks like the storefront.
+			Data: storeHomeData{storePageData: s.storeChrome("home"), NoFilter: true}})
 		return
 	}
 	// Lane B: server-side catalog filtering/sorting. All params are
@@ -236,9 +545,13 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	inStock := q.Get("inStock") == "1"
+	offerOnly := q.Get("offer") == "1"
 	shown := make([]*store.StoreProduct, 0, len(products))
 	for _, p := range products {
 		if category != "" && p.Category != category {
+			continue
+		}
+		if offerOnly && !p.IsOffer {
 			continue
 		}
 		if search != "" && !strings.Contains(strings.ToLower(p.Name), strings.ToLower(search)) && !strings.Contains(strings.ToLower(p.Category), strings.ToLower(search)) {
@@ -262,13 +575,49 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	default:
 		sortParam = "" // unknown sort = default (name order from ListStoreProducts)
 	}
-	// Lane B (D2/F3): the hero photo is supplied only when no
-	// category/search filter is active (the reference shows the hero
-	// only on the unfiltered storefront); Lane A owns the hero
-	// markup, this just gates the data.
+	// IQ-M3: one "no filter active" condition gates the hero, the
+	// admin slides and the home sections together. A maxPrice or
+	// inStock filter counts as filtered — a hero advertising a product
+	// the grid hides contradicts the page (/?maxPrice=10 rendered an
+	// empty grid under a 16,500 EGP Oppo hero). sort is ordering-only
+	// and does not count: it never hides a product. The hero is
+	// picked from the SHOWN list, never the full catalog, so it can
+	// never show a product the grid hides.
+	noFilter := category == "" && search == "" && !offerOnly &&
+		maxPrice == defaultCatalogMaxPrice && !inStock
 	hero := ""
-	if category == "" && search == "" {
-		hero = heroImageURL(products)
+	slides := []heroSlide(nil)
+	// Lane S2: admin slides win when any are active; otherwise the
+	// lane M offer slides render (the template's fallback branch).
+	adminSlides := []store.HomeSlide(nil)
+	if noFilter {
+		hero = heroImageURL(shown)
+		slides = heroSlides(shown)
+		adminSlides = s.Store.ListActiveHomeSlides()
+	}
+	// Lane S1: home sections (bestsellers + category sections +
+	// offers banner flag + FAQ) render on the unfiltered home only.
+	// HasOffers is computed from the FILTERED catalog (shown), not
+	// the full list — a maxPrice/inStock filter that hides every
+	// offer product must hide the offers banner too.
+	var bestsellers []*store.StoreProduct
+	var bestsellersRanked bool
+	var sections []homeSection
+	hasOffers := false
+	for _, p := range shown {
+		if p.IsOffer {
+			hasOffers = true
+			break
+		}
+	}
+	faq := parseStoreFAQ(s.Store.GetSetting("store_faq"))
+	if noFilter {
+		// Sections are built from `shown` (the filtered catalog), not
+		// the full list — a maxPrice/inStock/sort filter must hide a
+		// product everywhere on the page, sections included (Lane B
+		// pins maxPrice=10 hiding سكر from the whole body).
+		bestsellers, bestsellersRanked = homeBestsellers(shown, s.Store.BestsellerProductIDs(r.Context(), homeSectionCap))
+		sections = buildHomeSections(shown)
 	}
 	// FB F-10(e): the count line reads «N منتج متاح» — it counts
 	// IN-STOCK products only, while the grid still displays OOS ones.
@@ -292,19 +641,30 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 		Sort:           sortParam,
 		MaxPrice:       maxPrice,
 		InStock:        inStock,
+		OfferOnly:      offerOnly,
 		TotalCount:     inStockCount,
 		HeroImageURL:   hero,
+		HeroSlides:     slides,
+		Slides:         adminSlides,
 		CatalogJSON:    storeCatalogJSON(shown),
+		Bestsellers:    bestsellers,
+		BestsellersRanked: bestsellersRanked,
+		Sections:       sections,
+		HasOffers:      hasOffers,
+		NoFilter:       noFilter,
+		FAQ:            faq,
 	}})
 }
 
-// heroImageURL picks the hero photo (Lane B, D2/reference rule): the
-// first product whose name matches Juhayna (جهينة / Juhayna), else the
-// first product with an image_url; Unsplash URLs are rewritten to
-// w=1200. "" when no product has an image (honest empty — no fallback
-// image anywhere).
+// heroImageURL picks the hero photo (lane M, superset of lane B's
+// rule): priority is (1) a موبايلات product ON OFFER with an image,
+// (2) any موبايلات product with an image (lane B's phone preference),
+// (3) any offer product with an image, (4) the first product with an
+// image_url. Unsplash URLs are rewritten to w=1200. "" when no
+// product has an image (honest empty — no fallback image anywhere).
+// The JS mirror in enhanceCards (store.js) must keep the same rule.
 func heroImageURL(products []*store.StoreProduct) string {
-	var firstWithImage string
+	var firstWithImage, firstPhone, firstOffer, firstPhoneOffer string
 	for _, p := range products {
 		if p.ImageURL == "" {
 			continue
@@ -312,14 +672,32 @@ func heroImageURL(products []*store.StoreProduct) string {
 		if firstWithImage == "" {
 			firstWithImage = p.ImageURL
 		}
-		if strings.Contains(p.Name, "جهينة") || strings.Contains(strings.ToLower(p.Name), "juhayna") {
-			return rewriteUnsplashWidth(p.ImageURL, 1200)
+		if p.Category == "موبايلات" {
+			if firstPhone == "" {
+				firstPhone = p.ImageURL
+			}
+			if p.IsOffer && firstPhoneOffer == "" {
+				firstPhoneOffer = p.ImageURL
+			}
+		}
+		if p.IsOffer && firstOffer == "" {
+			firstOffer = p.ImageURL
 		}
 	}
-	if firstWithImage == "" {
+	pick := firstPhoneOffer
+	if pick == "" {
+		pick = firstPhone
+	}
+	if pick == "" {
+		pick = firstOffer
+	}
+	if pick == "" {
+		pick = firstWithImage
+	}
+	if pick == "" {
 		return ""
 	}
-	return rewriteUnsplashWidth(firstWithImage, 1200)
+	return rewriteUnsplashWidth(pick, 1200)
 }
 
 // rewriteUnsplashWidth sets the w= query param of an Unsplash image URL
@@ -610,6 +988,9 @@ func (s *Server) handleStoreCheckoutSubmit(w http.ResponseWriter, r *http.Reques
 			evidenceMissing = true
 		} else if _, aerr := s.Store.AttachPaymentEvidence(r.Context(), o.ID, o.GuestToken, "", path, transferAmount, form.ReferenceNumber); aerr != nil {
 			LogErr(r, aerr)
+			// R7-L2: the just-stored receipt is orphaned if Attach
+			// fails — remove it, mirroring the upload endpoint.
+			_ = os.Remove(path)
 			evidenceMissing = true
 		}
 	}

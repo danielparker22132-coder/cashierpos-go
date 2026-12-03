@@ -137,7 +137,7 @@ func TestParityFixUI_NavBadgesHiddenAtZeroAndPollToggles(t *testing.T) {
 	for _, req := range []map[string]any{
 		{"customer_name": "عميل معلق", "status": "CREATED", "payment_status": "PENDING", "total": 5000,
 			"items": []map[string]any{{"name": "سكر", "qty": "1", "unit_price": 5000}}},
-		{"customer_name": "عميل دليل", "status": "PREPARED", "payment_status": "AWAITING_VERIFICATION", "total": 3000,
+		{"customer_name": "عميل دليل", "status": "CREATED", "payment_status": "AWAITING_VERIFICATION", "total": 3000,
 			"items": []map[string]any{{"name": "أرز", "qty": "2", "unit_price": 1500}}},
 	} {
 		code, resp := e.postJSON(admin, "/api/staff/orders", req)

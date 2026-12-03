@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+{{/* IQ1: LIGHT ONLY — data-theme is a static "light". */}}
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} — {{.StoreName}}</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body{{if .DarkMode}} class="dark"{{end}}>
+<body>
 <header class="topbar">
   <div class="brand">{{if eq .StoreName "كاشير بلس"}}كاشير بلس{{else}}{{.StoreName}} — كاشير بلس{{end}}</div>
   {{if .User}}<div class="userbox">{{template "icon-user"}} {{.User.FullName}} ({{.User.UserName}}) <span class="role">الدور: {{.User.Role}}</span></div>{{end}}

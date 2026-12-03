@@ -656,6 +656,21 @@ CREATE TABLE IF NOT EXISTS Categories (
 	CategoryID INTEGER PRIMARY KEY AUTOINCREMENT,
 	Name TEXT UNIQUE NOT NULL
 );
+-- Lane S2 (Elprof): admin-settable home hero slides. The CREATE
+-- TABLE lives in the schema string, which migrate() re-executes on
+-- every open, so databases created before this lane gain the table
+-- too (same pattern as M1-3's PayablePayments). SortOrder orders
+-- the slider; IsActive 1 = shown on the home page.
+CREATE TABLE IF NOT EXISTS HomeSlides (
+	ID INTEGER PRIMARY KEY AUTOINCREMENT,
+	Title TEXT NOT NULL DEFAULT '',
+	Subtitle TEXT NOT NULL DEFAULT '',
+	ImageURL TEXT NOT NULL DEFAULT '',
+	LinkURL TEXT NOT NULL DEFAULT '',
+	SortOrder INTEGER NOT NULL DEFAULT 0,
+	IsActive INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_home_slides_sort ON HomeSlides(SortOrder, ID);
 CREATE INDEX IF NOT EXISTS idx_invoices_date ON Invoices(InvoiceDate);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON Invoices(CustomerID);
 CREATE INDEX IF NOT EXISTS idx_cashbox_shift ON CashBox(ShiftID);

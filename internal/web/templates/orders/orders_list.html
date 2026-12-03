@@ -22,7 +22,7 @@
       <td class="num">#{{$o.ID}}</td>
       <td>{{$o.CustomerName}}{{if $o.CustomerPhone}}<br><span class="hint">{{$o.CustomerPhone}}</span>{{end}}</td>
       <td>{{range $it := $o.Items}}{{$it.Name}} × {{qty $it.Qty}}<br>{{end}}</td>
-      <td class="num">{{egp $o.Total}}</td>
+      <td class="num">{{egp $o.Total}}{{if $o.EvidenceAmount}}<br><span class="hint">المحوّل: {{egp $o.EvidenceAmount}}</span>{{end}}</td>
       <td>{{if eq $o.Status "CREATED"}}جديد{{else if eq $o.Status "PREPARED"}}قيد التجهيز{{else if eq $o.Status "READY"}}جاهز{{else if eq $o.Status "DELIVERED"}}تم التوصيل{{else if eq $o.Status "COMPLETED"}}مكتمل{{else if eq $o.Status "CANCELED"}}ملغى{{else}}{{$o.Status}}{{end}}</td>
       <td>{{if eq $o.PaymentStatus "PENDING"}}بانتظار الدفع{{else if eq $o.PaymentStatus "AWAITING_VERIFICATION"}}بانتظار مراجعة الدليل{{else if eq $o.PaymentStatus "VERIFIED"}}تم التحقق{{else if eq $o.PaymentStatus "PAID"}}مدفوع{{else}}{{$o.PaymentStatus}}{{end}}</td>
       <td>{{if $o.EvidenceRef}}{{$o.EvidenceRef}}{{else}}—{{end}}</td>

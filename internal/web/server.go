@@ -95,6 +95,16 @@ func New(st *store.Store) (*Server, error) {
 	tmpl, err := template.New("").Funcs(template.FuncMap{
 		"egp": func(c money.Cents) string { return money.FormatEGP(c) },
 		"qty": func(q money.Qty) string { return money.FormatQty(q) },
+		// discountPct renders the whole-percent saving of an offer
+		// price against the original price (lane S1 discount badge):
+		// 0 when there is no discount (or a bad price), so the badge
+		// never shows a negative or zero percent.
+		"discountPct": func(orig, disp money.Cents) int {
+			if orig <= 0 || disp >= orig {
+				return 0
+			}
+			return int((orig - disp) * 100 / orig)
+		},
 		// dateAr renders a stored datetime as "dd/MM/yyyy HH:mm"
 		// (M9-3: Python print_invoice.py:138 format_date_ar for the
 		// later-payments dates on the printed receipt; unparseable
@@ -384,7 +394,6 @@ type Page struct {
 	Error       string
 	Notice      string
 	Data        any
-	DarkMode    bool
 	StoreName   string
 	ActiveNav   string
 	MustChange  bool
@@ -411,7 +420,6 @@ func (s *Server) renderToBuffer(r *http.Request, name string, p Page) ([]byte, e
 	if p.StoreName == "" {
 		p.StoreName = s.Store.GetSetting("store_name")
 	}
-	p.DarkMode = s.Store.GetSetting("dark_mode") == "1"
 	if u != nil {
 		p.MustChange = u.MustChangePassword
 		// Bell counters, filled centrally so every page shows them.

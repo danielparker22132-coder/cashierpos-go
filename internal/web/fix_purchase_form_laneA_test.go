@@ -195,12 +195,12 @@ func TestPurchaseForm_TemplateMarkers(t *testing.T) {
 	// The duration script must exist, clamp months to the target
 	// month's last day (31 Jan + 1m -> Feb 28/29, never Mar 3), and
 	// must contain no // comments (html/template strips them).
-	start := strings.Index(body, "<script>")
-	end := strings.Index(body, "</script>")
-	if start < 0 || end < 0 || end <= start {
-		t.Fatalf("form lacks the expiry-duration <script> block")
-	}
-	script := body[start:end]
+	// Assembler note (Elprof merge): the page now has earlier <script>
+	// blocks (lane T's pre-paint theme script in <head>), so the
+	// duration script is located by its own marker, not by "first
+	// script" — same expiryExtractScript helper fix_expiry_rules_test.go
+	// already uses for this page. All assertions below are unchanged.
+	script := expiryExtractScript(t, body, "expiry-duration")
 	for _, want := range []string{"expiry-duration", "addMonths", "new Date(y, m + 1, 0)", "closest", "valid_from", "fromInput"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("duration script lacks %q", want)

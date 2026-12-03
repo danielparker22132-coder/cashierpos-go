@@ -10,8 +10,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"cashierpos-go/internal/money"
 
 	_ "modernc.org/sqlite"
 )
@@ -21,6 +24,15 @@ type Store struct {
 	DB   *sql.DB
 	immDB *sql.DB // second handle to the same file with _txlock=immediate (M1-2)
 	Path string
+
+	// evMu guards evLocks: one mutex per order ID, serialising
+	// AttachPaymentEvidence's read + UPDATE + delete sequence so two
+	// concurrent corrected re-uploads of the same order cannot orphan
+	// each other's receipt (R7-L1). The map grows by one small mutex
+	// per order that ever had evidence attached; entries are never
+	// removed (removal would race with lock acquisition).
+	evMu    sync.Mutex
+	evLocks map[int64]*sync.Mutex
 }
 
 // memDBCounter gives each in-memory Open a unique shared-cache URI name,
@@ -62,7 +74,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	immDB.SetMaxOpenConns(1)
-	s := &Store{DB: db, immDB: immDB, Path: path}
+	s := &Store{DB: db, immDB: immDB, Path: path, evLocks: make(map[int64]*sync.Mutex)}
 	if err := s.migrate(); err != nil {
 		immDB.Close()
 		db.Close()
@@ -249,7 +261,7 @@ func (s *Store) seed() error {
 			}
 		}
 		defaults := map[string]string{
-			"store_name":                    "هايبر الأمانة",
+			"store_name":                    "Elprof Store",
 			"store_phone":                   "",
 			"store_address":                 "نجع حمادي",
 			"auto_lock_minutes":             "15",
@@ -267,12 +279,98 @@ func (s *Store) seed() error {
 			"alert_threshold_cancel_amount": "0",
 			"alert_threshold_discount_pct":  "0",
 			"alert_threshold_return_amount": "0",
+			// Lane S2: contact keys seed EMPTY — Elprof's real values
+			// are unknown; never a personal number, never another
+			// store's number. The FAQ default lives in seedFAQTx
+			// (domain_home_slides.go) so a pre-lane DB gains it too.
+			"store_hotline":  "",
+			"store_email":    "",
+			"store_whatsapp": "",
 		}
 		for k, v := range defaults {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO AppSettings(Key,Value) VALUES(?,?)`, k, v); err != nil {
 				return err
 			}
 		}
+		// Elprof Store (phone shop): a fresh DB opens with a phone
+		// catalog, not an empty shelf — the live DB resets on every
+		// deploy. Only when the products table is empty; a re-seed
+		// (or a DB that already has products) inserts nothing.
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM Products`).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			for _, p := range seedCatalogProducts {
+				if _, err := tx.Exec(`INSERT INTO Products(Barcode,ProductName,Category,Supplier,
+					BuyPrice,RetailPrice,WholesalePrice,BulkPrice,Quantity,MinQuantity,Unit,
+					IsActive,IsDemo,ImageURL,CreatedDate) VALUES(?,?,?,?,?,?,?,?,?,?,'قطعة',1,0,?,?)`,
+					p.Barcode, p.Name, p.Category, "", int64(p.BuyPrice), int64(p.RetailPrice),
+					int64(p.WholesalePrice), int64(p.BulkPrice),
+					int64(p.Quantity), int64(p.MinQuantity), p.ImageURL, Today()); err != nil {
+					return fmt.Errorf("seed catalog %s: %w", p.Barcode, err)
+				}
+			}
+		}
+		// Lane S2: default home slides (only on the FIRST open —
+		// seedHomeSlidesTx guards with the home_slides_seeded marker,
+		// so deleting all slides is never undone by a re-open) and
+		// the default FAQ (first open only — seedFAQTx guards with
+		// the store_faq_seeded marker, so a deleted/emptied FAQ is
+		// never re-seeded) — both seed helpers are idempotent, so a
+		// re-open never overwrites the admin's edits, and a database
+		// created before this lane gains them on its next open.
+		if err := seedHomeSlidesTx(tx); err != nil {
+			return err
+		}
+		if err := seedFAQTx(tx); err != nil {
+			return err
+		}
 		return nil
 	})
+}
+
+// seedCatalogProduct is one row of the Elprof phone-shop catalog seeded
+// into a fresh DB. Prices are integer cents (EGP x100) and obey
+// buy <= bulk <= wholesale <= retail (validateProductPrices); quantities
+// are milliunits (whole units x1000 — Go stores Quantity as money.Qty).
+type seedCatalogProduct struct {
+	Barcode        string
+	Name           string
+	Category       string
+	BuyPrice       money.Cents
+	RetailPrice    money.Cents
+	WholesalePrice money.Cents
+	BulkPrice      money.Cents
+	Quantity       money.Qty
+	MinQuantity    money.Qty
+	// ImageURL is the bundled product photo ("/static/img/...") seeded
+	// into a fresh DB (P2); "" = no photo, never a fallback image.
+	ImageURL string
+}
+
+// seedCatalogProducts is the phone-shop catalog a fresh DB opens with
+// (Elprof Store conversion): 13 products across 5 categories.
+// MinQuantity is 1000 (1 unit) on every row: the public storefront is
+// retail — a guest must be able to buy a single unit (fix round 1,
+// B-H1: the old 2–20-unit minimums refused a qty-1 checkout while
+// the staff POS sold 1 fine).
+var seedCatalogProducts = []seedCatalogProduct{
+	// موبايلات
+	{Barcode: "6220000010001", Name: "iPhone 15 Pro", Category: "موبايلات", BuyPrice: 5800000, RetailPrice: 6500000, WholesalePrice: 6200000, BulkPrice: 6000000, Quantity: 10000, MinQuantity: 1000, ImageURL: "/static/img/iphone-15-pro.jpg"},
+	{Barcode: "6220000010002", Name: "iPhone 13", Category: "موبايلات", BuyPrice: 2800000, RetailPrice: 3200000, WholesalePrice: 3050000, BulkPrice: 2950000, Quantity: 15000, MinQuantity: 1000, ImageURL: "/static/img/iphone-13.jpg"},
+	{Barcode: "6220000010003", Name: "Samsung Galaxy S24", Category: "موبايلات", BuyPrice: 3400000, RetailPrice: 3900000, WholesalePrice: 3700000, BulkPrice: 3550000, Quantity: 12000, MinQuantity: 1000, ImageURL: "/static/img/galaxy-s24.jpg"},
+	{Barcode: "6220000010004", Name: "Samsung Galaxy A55", Category: "موبايلات", BuyPrice: 1650000, RetailPrice: 1900000, WholesalePrice: 1800000, BulkPrice: 1720000, Quantity: 20000, MinQuantity: 1000, ImageURL: "/static/img/galaxy-a55.jpg"},
+	{Barcode: "6220000010005", Name: "Xiaomi Redmi Note 13", Category: "موبايلات", BuyPrice: 950000, RetailPrice: 1100000, WholesalePrice: 1030000, BulkPrice: 990000, Quantity: 25000, MinQuantity: 1000, ImageURL: "/static/img/redmi-note-13.jpg"},
+	{Barcode: "6220000010006", Name: "Oppo Reno 11", Category: "موبايلات", BuyPrice: 1400000, RetailPrice: 1650000, WholesalePrice: 1530000, BulkPrice: 1470000, Quantity: 18000, MinQuantity: 1000, ImageURL: "/static/img/oppo-reno-11.jpg"},
+	// سماعات
+	{Barcode: "6220000010007", Name: "AirPods Pro", Category: "سماعات", BuyPrice: 750000, RetailPrice: 890000, WholesalePrice: 820000, BulkPrice: 790000, Quantity: 15000, MinQuantity: 1000, ImageURL: "/static/img/airpods-pro.jpg"},
+	{Barcode: "6220000010008", Name: "سماعة بلوتوث Anker", Category: "سماعات", BuyPrice: 120000, RetailPrice: 160000, WholesalePrice: 140000, BulkPrice: 130000, Quantity: 30000, MinQuantity: 1000, ImageURL: "/static/img/anker-earbuds.jpg"},
+	// شواحن وباور بانك
+	{Barcode: "6220000010009", Name: "شاحن سريع 25W", Category: "شواحن وباور بانك", BuyPrice: 35000, RetailPrice: 50000, WholesalePrice: 42000, BulkPrice: 38000, Quantity: 50000, MinQuantity: 1000, ImageURL: "/static/img/charger-25w.jpg"},
+	{Barcode: "6220000010010", Name: "باور بانك 20000mAh", Category: "شواحن وباور بانك", BuyPrice: 70000, RetailPrice: 100000, WholesalePrice: 85000, BulkPrice: 78000, Quantity: 40000, MinQuantity: 1000, ImageURL: "/static/img/power-bank.jpg"},
+	// جرابات وحماية
+	{Barcode: "6220000010011", Name: "جراب حماية", Category: "جرابات وحماية", BuyPrice: 12000, RetailPrice: 20000, WholesalePrice: 16000, BulkPrice: 14000, Quantity: 100000, MinQuantity: 1000, ImageURL: "/static/img/phone-case.jpg"},
+	{Barcode: "6220000010012", Name: "واقي شاشة زجاج", Category: "جرابات وحماية", BuyPrice: 8000, RetailPrice: 15000, WholesalePrice: 11000, BulkPrice: 9500, Quantity: 100000, MinQuantity: 1000, ImageURL: "/static/img/screen-protector.jpg"},
+	// ساعات ذكية
+	{Barcode: "6220000010013", Name: "ساعة ذكية", Category: "ساعات ذكية", BuyPrice: 150000, RetailPrice: 220000, WholesalePrice: 180000, BulkPrice: 165000, Quantity: 20000, MinQuantity: 1000, ImageURL: "/static/img/smartwatch.jpg"},
 }

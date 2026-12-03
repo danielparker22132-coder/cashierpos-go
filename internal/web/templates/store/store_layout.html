@@ -4,11 +4,14 @@
    heartbeat, or the beforeunload exit-confirm. No staff link anywhere:
    the public store has no path to /login or /hub (RECON §3). */}}
 {{define "store-top"}}<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+{{/* IQ1: LIGHT ONLY — no dark theme, no toggle, no saved-theme
+   override. data-theme is a static "light"; every rule in store.css
+   is the single light theme. */}}
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="سوبر ماركت أونلاين بمخزون حقيقي وأسعار معتمدة. تسوق طلبات بيتك وادفع عند الاستلام أو انستاباي.">
+<meta name="description" content="متجر موبايلات وإكسسوارات أونلاين بمخزون حقيقي وأسعار معتمدة. تسوق موبايلات وإكسسوارات وادفع عند الاستلام أو انستاباي.">
 <title>{{.Title}} — {{.StoreName}}</title>
 <link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +23,7 @@
 <body class="store-page">
 <header class="store-header">
   <div class="store-container store-header-inner">
-    <a class="store-brand" href="/"><span class="store-brand-mark">أ</span><span>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} · نجع حمادي</span></a>
+    <a class="store-brand" href="/"><span class="store-brand-mark">E</span><span>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}} · نجع حمادي</span></a>
     <form class="store-search" id="store-search-form" role="search" action="/" method="get">
       <input type="search" id="store-search" name="search" placeholder="ابحث عن منتج" aria-label="ابحث عن منتج" autocomplete="off">
       <button type="submit" aria-label="بحث">بحث</button>
@@ -50,13 +53,13 @@
         <input type="text" id="footer-track-token" dir="ltr" placeholder="رمز التتبع" aria-label="رمز التتبع" autocomplete="off">
         <button type="submit" class="store-btn store-btn-primary">تتبع الطلب</button>
       </form>
-      <p class="store-note" style="color:#d8d0c2;margin-top:8px">فقدت رمز التتبع؟ افتح <a href="/#track" style="color:#fff">صفحة التتبع</a> — يمكنك البحث برقم هاتفك ورقم الطلب.</p>
-      <p id="footer-track-result" class="store-note" style="color:#fff" aria-live="polite"></p>
+      <p class="store-note" style="margin-top:8px">فقدت رمز التتبع؟ افتح <a href="/#track">صفحة التتبع</a> — يمكنك البحث برقم هاتفك ورقم الطلب.</p>
+      <p id="footer-track-result" class="store-note" aria-live="polite"></p>
     </div>
     <div class="store-footer-grid">
       <div>
-        <h3>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}}</h3>
-        <p>متجر إلكتروني بمخزون حقيقي وأسعار معتمدة — بقالة وألبان ومخبوزات من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} في نجع حمادي</p>
+        <h3>{{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}}</h3>
+        <p>متجر إلكتروني بمخزون حقيقي وأسعار معتمدة — موبايلات وإكسسوارات من {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}} في نجع حمادي</p>
       </div>
       <div>
         <h3>طرق الدفع المعتمدة</h3>
@@ -72,6 +75,13 @@
           <li>التوصيل حسب المناطق المفعلة من المدير</li>
           <li>التوصيل مجاني في نجع حمادي</li>
           <li>تواصل معنا لأي استفسار</li>
+          {{/* Lane S1: footer contacts — each renders ONLY when its
+             setting is set (store_email / store_hotline /
+             store_whatsapp, lane S2 owns the settings). Never any
+             copied contact detail from the reference site. */}}
+          {{if .Data.Email}}<li>البريد الإلكتروني: <a href="mailto:{{.Data.Email}}">{{.Data.Email}}</a></li>{{end}}
+          {{if .Data.Hotline}}<li>الخط الساخن: <span class="num" dir="ltr">{{.Data.Hotline}}</span></li>{{end}}
+          {{if .Data.WhatsApp}}<li><a href="{{.Data.WhatsApp}}">تواصل واتساب</a></li>{{end}}
         </ul>
       </div>
     </div>
@@ -81,7 +91,7 @@
       <a href="/terms.html">الشروط والأحكام</a>
       <a href="/delivery.html">سياسة التوصيل</a>
     </nav>
-    <div class="store-footer-bottom">© 2026 {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}هايبر الأمانة{{end}} — جميع الحقوق محفوظة</div>
+    <div class="store-footer-bottom">© 2026 {{if .Data.Profile.Name}}{{.Data.Profile.Name}}{{else}}Elprof Store{{end}} — جميع الحقوق محفوظة</div>
   </div>
 </footer>
 <div id="store-drawer-root" hidden>
@@ -96,7 +106,7 @@
   </aside>
 </div>
 <div class="store-modal" id="quick-view-modal" hidden>
-  <div class="store-modal-card" role="dialog" aria-label="تفاصيل المنتج">
+  <div class="store-modal-card" role="dialog" aria-modal="true" aria-label="تفاصيل المنتج">
     <div class="store-modal-header">
       <h2>تفاصيل المنتج</h2>
       <button type="button" class="store-btn store-btn-small" id="quick-view-close">إغلاق</button>

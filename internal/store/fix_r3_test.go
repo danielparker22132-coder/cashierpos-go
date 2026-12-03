@@ -146,7 +146,7 @@ func TestR3_UnitPriceText(t *testing.T) {
 			{ProductName: "سكر", Qty: 2000, UnitPrice: money.Cents(1001), TotalPrice: money.Cents(2001)},
 		},
 	}
-	d := ReceiptImageDataFor("محل الأمانة", inv)
+	d := ReceiptImageDataFor("Elprof Store", inv)
 	if len(d.Lines) != 1 || d.Lines[0].Price != "10.005 ج.م" || d.Lines[0].Total != "20.01 ج.م" {
 		t.Fatalf("receipt merged line = %+v, want price 10.005 ج.م total 20.01 ج.م", d.Lines)
 	}

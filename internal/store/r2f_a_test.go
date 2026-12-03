@@ -37,9 +37,10 @@ func TestR2FA_NilUserGuards(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "يلزم تسجيل الدخول") {
 		t.Fatalf("ProfitReportFor(nil) err = %v, want يلزم تسجيل الدخول", err)
 	}
-	// The refused calls wrote nothing.
-	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products`); n != 0 {
-		t.Fatalf("nil-user SeedDemo wrote %d products, want 0", n)
+	// The refused calls wrote nothing (demo rows only — the seeded
+	// phone catalog is already present from Open).
+	if n := m8Count(t, s, `SELECT COUNT(*) FROM Products WHERE IsDemo=1`); n != 0 {
+		t.Fatalf("nil-user SeedDemo wrote %d demo products, want 0", n)
 	}
 }
 

@@ -10,11 +10,30 @@
 <button type="submit" class="btn-primary">حفظ ملف المحل</button>
 </form>
 
+<h2>بيانات التواصل للمتجر</h2>
+<p class="hint">تظهر في المتجر عند ضبطها — اتركها فارغة إن لم تكن معروفة بعد.</p>
+<form method="post" action="/settings/contact" class="form">
+<label>الخط الساخن <input name="store_hotline" value="{{.Data.Contact.Hotline}}" dir="ltr"></label>
+<label>البريد الإلكتروني <input name="store_email" value="{{.Data.Contact.Email}}" dir="ltr"></label>
+<label>واتساب <input name="store_whatsapp" value="{{.Data.Contact.WhatsApp}}" dir="ltr"></label>
+<button type="submit" class="btn-primary">حفظ بيانات التواصل</button>
+</form>
+
+<h2>شرائح الصفحة الرئيسية</h2>
+<p>شرائح العرض المتحرك في أعلى المتجر — تُدار من صفحة مستقلة. عندما لا توجد شرائح مفعّلة، يعرض المتجر الشريحة التعريفية وعروض المنتجات كالسابق.</p>
+<p><a href="/settings/slides">إدارة شرائح الصفحة الرئيسية</a></p>
+
+<h2>الأسئلة الشائعة</h2>
+<p class="hint">تُحفظ بصيغة JSON — مصفوفة من الأسئلة والإجابات: [{"q":"السؤال","a":"الإجابة"}]. صيغة غير صحيحة تُرفَض ولا يُحفظ شيء.</p>
+<form method="post" action="/settings/faq" class="form">
+<label>الأسئلة الشائعة (JSON) <textarea name="faq_json" rows="12" dir="rtl">{{.Data.FAQ}}</textarea></label>
+<button type="submit" class="btn-primary">حفظ الأسئلة الشائعة</button>
+</form>
+
 <h2>إعدادات عامة</h2>
 <form method="post" action="/settings/general" class="form">
 <label>مهلة القفل التلقائي (دقيقة — 0 = بلا مدة عامة) <input type="number" name="auto_lock_minutes" value="{{.Data.AutoLock}}" min="0" max="600"></label>
 <p class="hint"><a href="/lock/settings">إعدادات القفل التلقائي</a> — مهلة عامة ومهلة لكل مستخدم على حدة</p>
-<label><input type="checkbox" name="dark_mode" value="1"{{if .Data.DarkMode}} checked{{end}}> الوضع الداكن (يُطبَّق فوراً)</label>
 <label><input type="checkbox" name="auto_close_stale_shifts" value="1"{{if .Data.AutoCloseStale}} checked{{end}}> الإغلاق التلقائي للشيفتات المتأخرة عند بداية يوم جديد (الفعلي = المتوقع، بلا حركة نقدية، ولا فتح تلقائي أبداً)</label>
 <button type="submit" class="btn-primary">حفظ الإعدادات العامة</button>
 </form>

@@ -67,30 +67,44 @@ func TestStorefront_ListStoreProducts_Filters(t *testing.T) {
 	visible := storefrontProduct(t, s, "سكر ظاهر", "مواد غذائية", 1000, 2000, 10000, "", false, true)
 	todayExp := storefrontProduct(t, s, "ينتهي اليوم", "مواد غذائية", 1000, 2000, 10000, Today(), false, true)
 	futureExp := storefrontProduct(t, s, "ينتهي غداً", "مواد غذائية", 1000, 2000, 10000, tomorrow, false, true)
-	storefrontProduct(t, s, "منتهي", "مواد غذائية", 1000, 2000, 10000, yesterday, false, true)
+	expired := storefrontProduct(t, s, "منتهي", "مواد غذائية", 1000, 2000, 10000, yesterday, false, true)
 	// F11 (fix lane FA): a stock-0 product IS listed — it renders
 	// «نفذت الكمية» + a disabled Add button; checkout still refuses it.
 	oos := storefrontProduct(t, s, "نفد", "مواد غذائية", 1000, 2000, 0, "", false, true)
-	storefrontProduct(t, s, "معطّل", "مواد غذائية", 1000, 2000, 10000, "", false, false)
-	storefrontProduct(t, s, "موزون", "مواد غذائية", 1000, 2000, 10000, "", true, true)
+	disabled := storefrontProduct(t, s, "معطّل", "مواد غذائية", 1000, 2000, 10000, "", false, false)
+	weighted := storefrontProduct(t, s, "موزون", "مواد غذائية", 1000, 2000, 10000, "", true, true)
 
 	got, err := s.ListStoreProducts(ctx)
 	if err != nil {
 		t.Fatalf("ListStoreProducts: %v", err)
 	}
 	want := map[int64]bool{visible: true, todayExp: true, futureExp: true, oos: true}
-	if len(got) != len(want) {
-		t.Fatalf("listed %d products, want %d: %+v", len(got), len(want), got)
+	// Elprof: the seeded phone catalog is listed alongside the 4
+	// fixtures; the 3 excluded fixtures must still be absent.
+	if len(got) != len(seedCatalogProducts)+len(want) {
+		t.Fatalf("listed %d products, want %d (seeded catalog + 4 fixtures): %+v", len(got), len(seedCatalogProducts)+len(want), got)
 	}
+	seen := map[int64]bool{}
 	for _, p := range got {
+		seen[p.ID] = true
 		if !want[p.ID] {
-			t.Fatalf("unexpected product listed: %+v", p)
+			continue // seeded catalog row — a valid listing, not a fixture
 		}
 		if p.RetailPrice != 2000 || p.DisplayPrice != 2000 || p.OriginalPrice != 2000 {
 			t.Fatalf("product %d prices wrong: %+v", p.ID, p)
 		}
 		if p.IsOffer || p.OfferName != "" {
 			t.Fatalf("product %d should have no offer: %+v", p.ID, p)
+		}
+	}
+	for id := range want {
+		if !seen[id] {
+			t.Fatalf("expected product %d not listed", id)
+		}
+	}
+	for _, id := range []int64{expired, disabled, weighted} {
+		if seen[id] {
+			t.Fatalf("excluded product %d listed", id)
 		}
 	}
 

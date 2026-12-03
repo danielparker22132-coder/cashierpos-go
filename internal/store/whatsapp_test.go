@@ -177,10 +177,10 @@ func m9TestInvoice() *InvoiceDetail {
 
 func TestM9InvoiceShareText(t *testing.T) {
 	inv := m9TestInvoice()
-	got := InvoiceShareText("محل الأمانة", inv)
+	got := InvoiceShareText("Elprof Store", inv)
 	// Long name truncates to 22 chars + "…" (Python _trunc22).
 	wantLines := []string{
-		"محل الأمانة",
+		"Elprof Store",
 		"فاتورة مبيعات",
 		"رقم الفاتورة: 42",
 		"التاريخ: 30/11/2026 10:05",
@@ -205,15 +205,15 @@ func TestM9InvoiceShareText(t *testing.T) {
 		t.Errorf("InvoiceShareText must not carry later payments:\n%s", got)
 	}
 	// Empty store name falls back to the default.
-	if got := InvoiceShareText("", inv); !strings.HasPrefix(got, "محل الأمانة\n") {
-		t.Errorf("InvoiceShareText empty store name = %q, want محل الأمانة fallback", got)
+	if got := InvoiceShareText("", inv); !strings.HasPrefix(got, "Elprof Store\n") {
+		t.Errorf("InvoiceShareText empty store name = %q, want Elprof Store fallback", got)
 	}
 }
 
 func TestM9ReceiptImageData(t *testing.T) {
 	inv := m9TestInvoice()
-	d := ReceiptImageDataFor("محل الأمانة", inv)
-	if d.Store != "محل الأمانة" || d.Number != 42 || d.Date != "30/11/2026 10:05" {
+	d := ReceiptImageDataFor("Elprof Store", inv)
+	if d.Store != "Elprof Store" || d.Number != 42 || d.Date != "30/11/2026 10:05" {
 		t.Fatalf("receipt header = %+v", d)
 	}
 	if len(d.Lines) != 1 || d.Lines[0].Qty != "2" || d.Lines[0].Total != "30.00 ج.م" {

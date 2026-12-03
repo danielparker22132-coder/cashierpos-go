@@ -1,0 +1,22 @@
+{{template "chrome-top" .}}
+
+<h1>شرائح الصفحة الرئيسية</h1>
+<p class="hint">شرائح العرض المتحرك في أعلى المتجر — تُعرض حسب الترتيب، والمفعّلة فقط. عندما لا توجد شرائح مفعّلة، يعرض المتجر الشريحة التعريفية وعروض المنتجات كالسابق.</p>
+<p><a class="btn-primary" href="/settings/slides/new">شريحة جديدة</a> <a href="/settings">عودة إلى الإعدادات</a></p>
+
+{{if .Data.Slides}}<div class="table-wrap"><table>
+<thead><tr><th>العنوان</th><th>العنوان الفرعي</th><th>الرابط</th><th>الترتيب</th><th>مفعّلة</th><th></th></tr></thead>
+<tbody>
+{{range .Data.Slides}}<tr>
+<td>{{.Title}}</td>
+<td>{{.Subtitle}}</td>
+<td>{{if .LinkURL}}<a href="{{.LinkURL}}" dir="ltr">{{.LinkURL}}</a>{{else}}—{{end}}</td>
+<td class="num">{{.SortOrder}}</td>
+<td>{{if .IsActive}}نعم{{else}}لا{{end}}</td>
+<td><a href="/settings/slides/{{.ID}}/edit">تعديل</a>
+<form method="post" action="/settings/slides/{{.ID}}/delete" style="display:inline" data-confirm="حذف هذه الشريحة؟"><button type="submit">حذف</button></form></td>
+</tr>{{end}}
+</tbody>
+</table></div>{{else}}<p>لا توجد شرائح بعد — أضف أول شريحة من زر «شريحة جديدة».</p>{{end}}
+
+{{template "chrome-bottom" .}}

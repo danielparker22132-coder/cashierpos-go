@@ -33,7 +33,7 @@ const AtSalePaymentNote = "دفعة عند البيع"
 
 // DefaultStoreName is the store-name fallback when no store_name
 // setting exists (Python app/ui/display.py:36 STORE_NAME_DEFAULT).
-const DefaultStoreName = "محل الأمانة"
+const DefaultStoreName = "Elprof Store"
 
 // LaterPayments returns the payments made AFTER the sale, for the
 // printed invoice only (Python print_invoice.py:61 later_payments).
