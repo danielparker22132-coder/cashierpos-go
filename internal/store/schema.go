@@ -46,6 +46,22 @@ CREATE TABLE IF NOT EXISTS CustomerSessions (
 	CreatedAt TEXT,
 	ExpiresAt TEXT
 );
+-- G1 (Elprof APK): per-customer saved delivery addresses. No such table
+-- existed before — checkout used to take a free-text address per order.
+-- Owner-scoped by Users.UserID (NOT by Customers.CustomerID: a customer
+-- account has no linked Customers debt-row — see domain_customer_api.go).
+-- The table is created by this CREATE TABLE IF NOT EXISTS, which runs on
+-- every Open, so pre-G1 databases gain it on their next open.
+CREATE TABLE IF NOT EXISTS CustomerAddresses (
+	AddressID INTEGER PRIMARY KEY AUTOINCREMENT,
+	UserID INTEGER NOT NULL,
+	Label TEXT DEFAULT '',
+	Address TEXT NOT NULL,
+	Zone TEXT DEFAULT '',
+	Phone TEXT DEFAULT '',
+	IsDefault INTEGER DEFAULT 0,
+	CreatedAt TEXT
+);
 CREATE TABLE IF NOT EXISTS Products (
 	ProductID INTEGER PRIMARY KEY AUTOINCREMENT,
 	Barcode TEXT UNIQUE,

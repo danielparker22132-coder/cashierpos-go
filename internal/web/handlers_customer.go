@@ -43,6 +43,21 @@ func (s *Server) registerCustomerRoutes(m *http.ServeMux) {
 	m.HandleFunc("POST /customer/notifications/{id}/read", s.RequireCustomerLogin(s.handleCustomerNotifRead))
 	m.HandleFunc("POST /customer/notifications/read-all", s.RequireCustomerLogin(s.handleCustomerNotifReadAll))
 	m.HandleFunc("POST /api/customer/login", s.handleAPICustomerLogin)
+	// G1 (Elprof APK): customer JSON API. Gated endpoints are cookie-only
+	// (RequireCustomerLogin reads the cashierpos_customer cookie; no
+	// Bearer acceptance — see handlers_customer_api.go). Register is
+	// public; the staff gate on GET /api/offers is untouched.
+	m.HandleFunc("POST /api/customer/register", s.handleAPICustomerRegister)
+	m.HandleFunc("GET /api/customer/orders", s.RequireCustomerLogin(s.handleAPICustomerOrders))
+	m.HandleFunc("GET /api/customer/orders/{id}", s.RequireCustomerLogin(s.handleAPICustomerOrder))
+	m.HandleFunc("GET /api/customer/profile", s.RequireCustomerLogin(s.handleAPICustomerProfileGet))
+	m.HandleFunc("PUT /api/customer/profile", s.RequireCustomerLogin(s.handleAPICustomerProfilePut))
+	m.HandleFunc("GET /api/customer/addresses", s.RequireCustomerLogin(s.handleAPICustomerAddressesGet))
+	m.HandleFunc("POST /api/customer/addresses", s.RequireCustomerLogin(s.handleAPICustomerAddressesPost))
+	m.HandleFunc("DELETE /api/customer/addresses/{id}", s.RequireCustomerLogin(s.handleAPICustomerAddressDelete))
+	m.HandleFunc("GET /api/customer/notifications", s.RequireCustomerLogin(s.handleAPICustomerNotifications))
+	m.HandleFunc("POST /api/customer/notifications/{id}/read", s.RequireCustomerLogin(s.handleAPICustomerNotificationRead))
+	m.HandleFunc("POST /api/customer/notifications/read-all", s.RequireCustomerLogin(s.handleAPICustomerNotificationsReadAll))
 }
 
 // RequireCustomerLogin gates customer-account pages: anonymous users go to

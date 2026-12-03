@@ -306,6 +306,16 @@ func (s *Store) liveStoreOffers(ctx context.Context) ([]*Offer, error) {
 	return live, nil
 }
 
+// ActiveStoreOffers is the exported form of liveStoreOffers for the
+// public storefront JSON API (G1: GET /api/store/offers). It is the
+// SAME live-offers data the catalog display price and the staff
+// GET /api/offers list derive from — the public endpoint only drops
+// the staff login gate, it never changes which offers count as live.
+// The staff gate on GET /api/offers itself is untouched.
+func (s *Store) ActiveStoreOffers(ctx context.Context) ([]*Offer, error) {
+	return s.liveStoreOffers(ctx)
+}
+
 // displayPriceForOffers is the pure per-product promo computation shared
 // by DisplayPriceForProduct and ListStoreProducts: best single saving
 // among the four per-product offer types, capped at the one-unit line

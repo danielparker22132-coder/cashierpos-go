@@ -76,6 +76,17 @@ func (s *Server) registerStoreRoutes(m *http.ServeMux) {
 	// Lane B (D6): guest tracking — token lookup and phone lookup.
 	m.HandleFunc("GET /api/store/track", s.handleAPIStoreTrack)
 	m.HandleFunc("GET /api/store/track-by-phone", s.handleAPIStoreTrackByPhone)
+	// G1 (Elprof APK): public JSON storefront API. Same data as the HTML
+	// storefront, same rules (ListStoreProducts catalog, same checkout
+	// engine) — the app reads JSON instead of parsing HTML.
+	m.HandleFunc("GET /api/store/products", s.handleAPIStoreProducts)
+	m.HandleFunc("GET /api/store/products/{id}", s.handleAPIStoreProduct)
+	m.HandleFunc("GET /api/store/categories", s.handleAPIStoreCategories)
+	m.HandleFunc("GET /api/store/zones", s.handleAPIStoreZones)
+	m.HandleFunc("GET /api/store/info", s.handleAPIStoreInfo)
+	m.HandleFunc("GET /api/store/offers", s.handleAPIStoreOffers)
+	m.HandleFunc("GET /api/store/home", s.handleAPIStoreHome)
+	m.HandleFunc("POST /api/store/checkout", s.handleAPIStoreCheckout)
 	// Lane B (D7): static policy pages (delivery renders its zone
 	// table live from the handler; Lane A owns the template content).
 	m.HandleFunc("GET /returns.html", s.handleStorePolicy("returns"))
@@ -212,11 +223,11 @@ type catalogItem struct {
 	Barcode   string      `json:"barcode"`
 }
 
-// storeCatalogJSON renders the safe public catalog as JSON for embedding
-// in a <script> block. json.Marshal escapes <, > and & so the blob is
-// safe inside HTML; template.JS marks the already-safe JSON as trusted
-// (template.HTML would be re-quoted as a JS string by html/template).
-func storeCatalogJSON(products []*store.StoreProduct) template.JS {
+// toCatalogItems converts live store products to the public catalog
+// JSON shape (G1: the same shape the embedded window.STORE_CATALOG
+// blob and GET /api/store/products return, so the app and the web page
+// never disagree on a product's fields).
+func toCatalogItems(products []*store.StoreProduct) []catalogItem {
 	items := make([]catalogItem, 0, len(products))
 	for _, p := range products {
 		items = append(items, catalogItem{
@@ -228,11 +239,101 @@ func storeCatalogJSON(products []*store.StoreProduct) template.JS {
 			Barcode:   p.Barcode,
 		})
 	}
-	b, err := json.Marshal(items)
+	return items
+}
+
+// storeCatalogJSON renders the safe public catalog as JSON for embedding
+// in a <script> block. json.Marshal escapes <, > and & so the blob is
+// safe inside HTML; template.JS marks the already-safe JSON as trusted
+// (template.HTML would be re-quoted as a JS string by html/template).
+func storeCatalogJSON(products []*store.StoreProduct) template.JS {
+	b, err := json.Marshal(toCatalogItems(products))
 	if err != nil {
 		return template.JS("[]")
 	}
 	return template.JS(b)
+}
+
+// storeCatalogFilter is the shared catalog query (home page + G1 JSON
+// API): category, search, sort, maxPrice (EGP), inStock, offerOnly.
+// All params are optional; an unparseable maxPrice or sort falls back
+// to the default instead of erroring.
+type storeCatalogFilter struct {
+	Category  string
+	Search    string
+	Sort      string // "" | price_asc | price_desc | name_asc
+	MaxPrice  money.Cents
+	InStock   bool
+	OfferOnly bool
+	// Section is the G10 home-section filter ("" | apple | earbuds):
+	// the home page's ?section= param, shared here so the JSON API
+	// and the HTML home can never drift apart on it.
+	Section string
+}
+
+// parseStoreCatalogFilter reads the catalog query from the request.
+func parseStoreCatalogFilter(r *http.Request) storeCatalogFilter {
+	q := r.URL.Query()
+	f := storeCatalogFilter{
+		Category:  strings.TrimSpace(q.Get("category")),
+		Search:    strings.TrimSpace(q.Get("search")),
+		Sort:      strings.TrimSpace(q.Get("sort")),
+		MaxPrice:  defaultCatalogMaxPrice,
+		InStock:   q.Get("inStock") == "1",
+		OfferOnly: q.Get("offer") == "1",
+		Section:   parseSectionFilter(q.Get("section")),
+	}
+	if v := strings.TrimSpace(q.Get("maxPrice")); v != "" {
+		// EGP text ("10" / "10.50") → cents; unparseable or <= 0
+		// falls back to the default instead of erroring.
+		if c, err := money.ParseMoney(v); err == nil && c > 0 {
+			f.MaxPrice = c
+		}
+	}
+	return f
+}
+
+// applyStoreCatalogFilter filters + sorts the live catalog the way the
+// home page does (Lane B rule, shared with the G1 JSON API so the two
+// can never drift apart). It also returns the normalised sort value
+// ("" for an unknown sort — the default name order).
+func applyStoreCatalogFilter(products []*store.StoreProduct, f storeCatalogFilter) ([]*store.StoreProduct, string) {
+	shown := make([]*store.StoreProduct, 0, len(products))
+	for _, p := range products {
+		if f.Category != "" && p.Category != f.Category {
+			continue
+		}
+		if f.Section == "apple" && !isApplePhone(p) {
+			continue
+		}
+		if f.Section == "earbuds" && !isEarbudsProduct(p) {
+			continue
+		}
+		if f.OfferOnly && !p.IsOffer {
+			continue
+		}
+		if f.Search != "" && !strings.Contains(strings.ToLower(p.Name), strings.ToLower(f.Search)) && !strings.Contains(strings.ToLower(p.Category), strings.ToLower(f.Search)) {
+			continue
+		}
+		if p.DisplayPrice > f.MaxPrice {
+			continue
+		}
+		if f.InStock && p.StockQty <= 0 {
+			continue
+		}
+		shown = append(shown, p)
+	}
+	switch f.Sort {
+	case "price_asc":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].DisplayPrice < shown[j].DisplayPrice })
+	case "price_desc":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].DisplayPrice > shown[j].DisplayPrice })
+	case "name_asc":
+		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Name < shown[j].Name })
+	default:
+		f.Sort = "" // unknown sort = default (name order from ListStoreProducts)
+	}
+	return shown, f.Sort
 }
 
 // storeCategories returns the distinct categories of the catalog,
@@ -570,60 +671,13 @@ func (s *Server) handleStoreHome(w http.ResponseWriter, r *http.Request) {
 	// optional; an unparseable maxPrice or sort falls back to the
 	// default instead of erroring (the reference's UI always sends
 	// valid values; a hand-crafted URL must still render).
-	q := r.URL.Query()
-	category := strings.TrimSpace(q.Get("category"))
-	search := strings.TrimSpace(q.Get("search"))
-	// G10: ?section=apple / ?section=earbuds narrows the grid to
-	// exactly the products of the matching home section (the
-	// section predicates isApplePhone / isEarbudsProduct). Unknown
-	// values parse to "" = no section filter.
-	section := parseSectionFilter(q.Get("section"))
-	sortParam := strings.TrimSpace(q.Get("sort"))
-	maxPrice := defaultCatalogMaxPrice
-	if v := strings.TrimSpace(q.Get("maxPrice")); v != "" {
-		// EGP text ("10" / "10.50") → cents; unparseable or <= 0
-		// falls back to the default instead of erroring.
-		if c, err := money.ParseMoney(v); err == nil && c > 0 {
-			maxPrice = c
-		}
-	}
-	inStock := q.Get("inStock") == "1"
-	offerOnly := q.Get("offer") == "1"
-	shown := make([]*store.StoreProduct, 0, len(products))
-	for _, p := range products {
-		if category != "" && p.Category != category {
-			continue
-		}
-		if section == "apple" && !isApplePhone(p) {
-			continue
-		}
-		if section == "earbuds" && !isEarbudsProduct(p) {
-			continue
-		}
-		if offerOnly && !p.IsOffer {
-			continue
-		}
-		if search != "" && !strings.Contains(strings.ToLower(p.Name), strings.ToLower(search)) && !strings.Contains(strings.ToLower(p.Category), strings.ToLower(search)) {
-			continue
-		}
-		if p.DisplayPrice > maxPrice {
-			continue
-		}
-		if inStock && p.StockQty <= 0 {
-			continue
-		}
-		shown = append(shown, p)
-	}
-	switch sortParam {
-	case "price_asc":
-		sort.SliceStable(shown, func(i, j int) bool { return shown[i].DisplayPrice < shown[j].DisplayPrice })
-	case "price_desc":
-		sort.SliceStable(shown, func(i, j int) bool { return shown[i].DisplayPrice > shown[j].DisplayPrice })
-	case "name_asc":
-		sort.SliceStable(shown, func(i, j int) bool { return shown[i].Name < shown[j].Name })
-	default:
-		sortParam = "" // unknown sort = default (name order from ListStoreProducts)
-	}
+	// The filter is shared with the G1 JSON catalog API
+	// (parse/applyStoreCatalogFilter), including the G10 ?section=
+	// filter (apple/earbuds) via storeCatalogFilter.Section.
+	cf := parseStoreCatalogFilter(r)
+	category, search, maxPrice, inStock, offerOnly := cf.Category, cf.Search, cf.MaxPrice, cf.InStock, cf.OfferOnly
+	section := cf.Section
+	shown, sortParam := applyStoreCatalogFilter(products, cf)
 	// IQ-M3: one "no filter active" condition gates the hero, the
 	// admin slides and the home sections together. A maxPrice or
 	// inStock filter counts as filtered — a hero advertising a product
@@ -1114,6 +1168,35 @@ func (s *Server) storeEvidenceFile(r *http.Request, field string, orderID int64)
 	default:
 		return "", errors.New("صيغة الإيصال غير مدعومة — ارفع JPG أو PNG أو PDF")
 	}
+	// 10 MB cap, enforced while reading (hdr.Size is client-claimed
+	// and is not trusted on its own).
+	data, err := io.ReadAll(io.LimitReader(f, (10<<20)+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > 10<<20 {
+		return "", errors.New("ملف الإيصال أكبر من 10 ميجابايت")
+	}
+	return s.saveEvidenceBytes(data, ext, orderID)
+}
+
+// saveEvidenceBytes stores already-read receipt bytes under the
+// server-side evidence directory (G1: the JSON checkout endpoint
+// receives the receipt as base64, not as a multipart file, so it has
+// bytes, not a FormFile). The naming/cap rules are the same as
+// storeEvidenceFile: <orderID>_<random>.<ext>, O_EXCL create.
+func (s *Server) saveEvidenceBytes(data []byte, ext string, orderID int64) (string, error) {
+	switch ext {
+	case ".jpg", ".jpeg", ".png", ".pdf":
+	default:
+		return "", errors.New("صيغة الإيصال غير مدعومة — ارفع JPG أو PNG أو PDF")
+	}
+	if len(data) == 0 {
+		return "", errors.New("ملف الإيصال فارغ")
+	}
+	if len(data) > 10<<20 {
+		return "", errors.New("ملف الإيصال أكبر من 10 ميجابايت")
+	}
 	var rnd [8]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return "", err
@@ -1129,16 +1212,9 @@ func (s *Server) storeEvidenceFile(r *http.Request, field string, orderID int64)
 		return "", err
 	}
 	defer dst.Close()
-	// 10 MB cap, enforced while copying (hdr.Size is client-claimed
-	// and is not trusted on its own).
-	n, err := io.Copy(dst, io.LimitReader(f, (10<<20)+1))
-	if err != nil {
+	if _, err := dst.Write(data); err != nil {
 		_ = os.Remove(path)
 		return "", err
-	}
-	if n > 10<<20 {
-		_ = os.Remove(path)
-		return "", errors.New("ملف الإيصال أكبر من 10 ميجابايت")
 	}
 	return path, nil
 }
